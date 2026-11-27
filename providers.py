@@ -208,7 +208,7 @@ def build_queries(domains, beians, orgs, ips, cidrs=None, keywords=(),
                   analytics=(), icon_hashes=()):
     """生成高精度查询计划。顺序：强证据优先。
 
-    keywords 是可选的 title/body 关键词查询（如"双流移动"这种
+    keywords 是可选的 title/body 关键词查询（如"某某移动"这种
     平台内容检索场景）——结果只作为 C 级线索。
     analytics：页面统计/像素 ID（GA4/GTM/Meta 等）→ body 查询，B 级。
     icon_hashes：favicon 的 mmh3 哈希 → FOFA icon_hash 查询，B 级。

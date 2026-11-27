@@ -70,13 +70,13 @@ class TestOrgMatch(unittest.TestCase):
         self.assertFalse(cybercensus._org_match(None, "x"))
 
     def test_different_hospitals_never_match(self):
-        # 同城不同医院（"东莞市人民医院" vs "东莞市莞城医院"）绝不互认——
+        # 同城不同医院（"某某市人民医院" vs "某某市莞城医院"）绝不互认——
         # 这正是匹配保持严格子串/相等而不引入模糊相似度的原因
-        self.assertFalse(cybercensus._org_match("东莞市人民医院", "东莞市莞城医院"))
+        self.assertFalse(cybercensus._org_match("某某市人民医院", "某某市莞城医院"))
         # 中间插入字样的别名（"莞城医院" vs "莞城人民医院"）同样不互认，
         # 只有完整别名的包含/相等才命中
         self.assertFalse(cybercensus._org_match("莞城医院", "莞城人民医院"))
-        self.assertTrue(cybercensus._org_match("莞城人民医院", "东莞市莞城人民医院"))
+        self.assertTrue(cybercensus._org_match("莞城人民医院", "某某市莞城人民医院"))
 
 
 # ----------------------------------------------------------------------------
@@ -483,7 +483,7 @@ class TestDiscoverDomainsFromSearch(unittest.TestCase):
 
     def test_junk_filtered_and_ranked(self):
         self._patch_lookup(
-            "莞城人民医院 东莞市莞城医院 官网链接 www.dggcyy.com 预约挂号。"
+            "莞城人民医院 某某市莞城医院 官网链接 www.dggcyy.com 预约挂号。"
             "求医网提示 网址 www.dggcyy.com，粤ICP备13075739号。"
             "更多参考 www.dggcyy.com。",
             ["www.qiuyi.cn", "www.bohe.cn", "www.dggcyy.cn"])
@@ -523,13 +523,13 @@ class TestVerifyCandidateDomain(unittest.TestCase):
 
     def test_title_match_verifies(self):
         e = self._engine()
-        self._patch_probe("东莞市莞城人民医院官方网站")
+        self._patch_probe("某某市莞城人民医院官方网站")
         self.assertTrue(e._verify_candidate_domain("莞城人民医院", "www.dggcyy.cn"))
         self.assertIn("www.dggcyy.cn", e.domains)
 
     def test_unrelated_title_rejected(self):
         e = self._engine()
-        self._patch_probe("东莞市人民政府门户网站")
+        self._patch_probe("某某市人民政府门户网站")
         orig = cybercensus.tls_cert_info
         cybercensus.tls_cert_info = lambda h, p, timeout=8: {}
         self.addCleanup(cybercensus.__setattr__, "tls_cert_info", orig)
@@ -540,7 +540,7 @@ class TestVerifyCandidateDomain(unittest.TestCase):
         e = self._engine()
         self._patch_probe("首页")   # 标题不含主体名
         orig = cybercensus.tls_cert_info
-        cybercensus.tls_cert_info = lambda h, p, timeout=8: {"org": "东莞市莞城人民医院"}
+        cybercensus.tls_cert_info = lambda h, p, timeout=8: {"org": "某某市莞城人民医院"}
         self.addCleanup(cybercensus.__setattr__, "tls_cert_info", orig)
         self.assertTrue(e._verify_candidate_domain("莞城人民医院", "www.dggcyy.cn"))
 
@@ -561,7 +561,7 @@ class TestVerifyCandidateDomain(unittest.TestCase):
     def test_verify_adds_root_domain(self):
         """验证通过的主机名，其根域名一并入锚点（子域枚举按根域查更全）。"""
         e = self._engine()
-        self._patch_probe("东莞市莞城人民医院官方网站")
+        self._patch_probe("某某市莞城人民医院官方网站")
         self.assertTrue(e._verify_candidate_domain("莞城人民医院", "www.x.com.cn"))
         self.assertIn("www.x.com.cn", e.domains)
         self.assertIn("x.com.cn", e.domains)
@@ -967,12 +967,12 @@ class TestRefMining(unittest.TestCase):
 
     def test_mine_and_verify_refs(self):
         e = cybercensus.Engine(argparse.Namespace(beian="", threads=10, timeout=5))
-        e.names = ["东莞市测试人民医院"]
+        e.names = ["某某市测试人民医院"]
         e.domains = {"main.com"}
         e._ref_candidates = ["sub.newsite.com", "www.other.org", "w3.org"]
         orig = cybercensus.http_probe
         cybercensus.http_probe = lambda host, port, scheme, timeout=8, throttle=0: {
-            "status": 200, "title": "东莞市测试人民医院预约挂号系统",
+            "status": 200, "title": "某某市测试人民医院预约挂号系统",
             "credit_code": "", "refs": []}
         self.addCleanup(cybercensus.__setattr__, "http_probe", orig)
         e.mine_and_verify_refs()
@@ -985,12 +985,12 @@ class TestRefMining(unittest.TestCase):
         """纯域名输入模式下，证书 O= 与锚点组织名互证也能通过。"""
         e = cybercensus.Engine(argparse.Namespace(beian="", threads=10, timeout=5))
         e.names = []
-        e.anchor["orgs"].add("东莞市测试人民医院")
+        e.anchor["orgs"].add("某某市测试人民医院")
         orig_probe = cybercensus.http_probe
         cybercensus.http_probe = lambda host, port, scheme, timeout=8, throttle=0: {
             "status": 200, "title": "某系统", "credit_code": "", "refs": []}
         orig_cert = cybercensus.tls_cert_info
-        cybercensus.tls_cert_info = lambda h, p, timeout=8: {"org": "东莞市测试人民医院"}
+        cybercensus.tls_cert_info = lambda h, p, timeout=8: {"org": "某某市测试人民医院"}
         self.addCleanup(cybercensus.__setattr__, "http_probe", orig_probe)
         self.addCleanup(cybercensus.__setattr__, "tls_cert_info", orig_cert)
         self.assertTrue(e._verify_candidate_domain("", "sub.x.com"))
@@ -1063,8 +1063,8 @@ class TestOrgMatchFuzzy(unittest.TestCase):
         ("四川移动", "四川移动官方网站", True),
         ("四川移动", "四川联通", False),
         ("四川移动", "中国移动", False),
-        ("东莞市人民医院", "东莞市莞城医院", False),          # 同城不同医院必须拒绝
-        ("莞城人民医院", "东莞市莞城人民医院", True),
+        ("某某市人民医院", "某某市莞城医院", False),          # 同城不同医院必须拒绝
+        ("莞城人民医院", "某某市莞城人民医院", True),
         ("广州移动", "中国移动广州公司", True),
         ("中国移动", "中国移动通信集团四川有限公司", True),   # 集团名扫分公司合理
     ]
@@ -1612,7 +1612,7 @@ class TestRegionAliasQuery(unittest.TestCase):
         self.assertEqual(f("中国移动通信集团四川有限公司"), "四川移动")
         self.assertEqual(f("中国银行四川省分行"), "四川银行")
         self.assertEqual(f("四川移动"), "四川移动")
-        self.assertEqual(f("东莞市人民医院"), "")
+        self.assertEqual(f("某某市人民医院"), "")
         self.assertEqual(f("四川大学华西医院"), "四川大学华西医院")
 
 
@@ -1621,7 +1621,7 @@ class TestOperatorCandidates(unittest.TestCase):
         out = cybercensus._operator_candidates("中国移动通信集团四川有限公司")
         self.assertIn("wap.sc.10086.cn", out)
         self.assertNotIn("10086.cn", out)
-        self.assertEqual(cybercensus._operator_candidates("东莞市人民医院"), [])
+        self.assertEqual(cybercensus._operator_candidates("某某市人民医院"), [])
         self.assertEqual(cybercensus._operator_candidates("四川移动"),
                          ["wap.sc.10086.cn"])
         # 缩写输入同样能推导出省级运营商入口
@@ -1686,7 +1686,7 @@ class TestContactEvidence(unittest.TestCase):
 class TestOperatorDomainVerify(unittest.TestCase):
     def test_district_site_verified_by_cert_brand(self):
         e = cybercensus.Engine(argparse.Namespace(beian="", threads=10, timeout=5))
-        e.names = ["双流电信"]
+        e.names = ["某某电信"]
         orig_probe = cybercensus.http_probe
         orig_cert = cybercensus.tls_cert_info
         cybercensus.http_probe = lambda *a, **k: {
@@ -1696,76 +1696,76 @@ class TestOperatorDomainVerify(unittest.TestCase):
             "org": "中国电信股份有限公司全渠道运营中心"}
         self.addCleanup(cybercensus.__setattr__, "http_probe", orig_probe)
         self.addCleanup(cybercensus.__setattr__, "tls_cert_info", orig_cert)
-        self.assertTrue(e._verify_candidate_domain("双流电信", "shuangliu.189.cn"))
-        self.assertIn("shuangliu.189.cn", e.domains)
+        self.assertTrue(e._verify_candidate_domain("某某电信", "example.189.cn"))
+        self.assertIn("example.189.cn", e.domains)
         self.assertNotIn("189.cn", e.domains)   # 集团根域不整体入锚点
 
 
 class TestDistrictCandidates(unittest.TestCase):
     def test_extract_place(self):
-        self.assertEqual(cybercensus._extract_place("双流移动"), "双流")
-        self.assertEqual(cybercensus._extract_place("双流区电信"), "双流")
+        self.assertEqual(cybercensus._extract_place("某某移动"), "某某")
+        self.assertEqual(cybercensus._extract_place("某某区电信"), "某某")
         self.assertEqual(cybercensus._extract_place("某某市人民医院"), "某某人民医院")
 
     @unittest.skipUnless(cybercensus.HAVE_PINYIN, "需要 pypinyin")
     def test_pinyin_variants(self):
-        v = cybercensus._pinyin_variants("双流")
-        self.assertIn("shuangliu", v)
+        v = cybercensus._pinyin_variants("某某")
+        self.assertIn("example", v)
         self.assertIn("sl", v)
 
     def test_district_candidates_resolve_filter(self):
         orig = cybercensus.resolve_a
 
         def fake(h):
-            return {"1.1.1.1"} if h == "shuangliu.189.cn" else set()
+            return {"1.1.1.1"} if h == "example.189.cn" else set()
         cybercensus.resolve_a = fake
         self.addCleanup(cybercensus.__setattr__, "resolve_a", orig)
-        out = cybercensus._district_candidates("双流电信")
-        self.assertEqual(out, ["shuangliu.189.cn"])
+        out = cybercensus._district_candidates("某某电信")
+        self.assertEqual(out, ["example.189.cn"])
 
     def test_non_operator_has_no_district_candidates(self):
-        self.assertEqual(cybercensus._district_candidates("双流人民医院"), [])
+        self.assertEqual(cybercensus._district_candidates("某某人民医院"), [])
 
 
 class TestProviderKeywordTranslate(unittest.TestCase):
     def test_fofa_body_search(self):
-        q = prov.Query("keyword", "双流移动")
+        q = prov.Query("keyword", "某某移动")
         p = prov.Fofa({"email": "a@b.com", "key": "k"})
-        self.assertIn('body="双流移动"', p.translate(q))
+        self.assertIn('body="某某移动"', p.translate(q))
 
     def test_hunter_body_search(self):
-        q = prov.Query("keyword", "双流移动")
+        q = prov.Query("keyword", "某某移动")
         p = prov.Hunter({"key": "k"})
-        self.assertIn('web.body="双流移动"', p.translate(q))
+        self.assertIn('web.body="某某移动"', p.translate(q))
 
 
 class TestKeywordSearch(unittest.TestCase):
     def test_build_queries_keyword_last(self):
         qs = prov.build_queries({"x.com"}, set(), set(), set(),
-                                keywords=["双流移动", "", "a"])
+                                keywords=["某某移动", "", "a"])
         kinds = [q.kind for q in qs]
         self.assertEqual(kinds[-1], "keyword")
-        self.assertIn("双流移动", [q.value for q in qs])
+        self.assertIn("某某移动", [q.value for q in qs])
         self.assertNotIn("a", [q.value for q in qs])   # 太短被忽略
 
     def test_search_result_urls(self):
         orig = cybercensus.http_get
         cybercensus.http_get = lambda url, **kw: (
-            '<h2><a href="https://sc.10086.cn/shuangliu">a</a></h2>'
+            '<h2><a href="https://sc.10086.cn/example">a</a></h2>'
             '<h2><a href="https://www.bing.com/x">b</a></h2>')
         self.addCleanup(cybercensus.__setattr__, "http_get", orig)
-        urls = cybercensus.search_result_urls("双流移动")
-        self.assertEqual(urls, ["https://sc.10086.cn/shuangliu"])
+        urls = cybercensus.search_result_urls("某某移动")
+        self.assertEqual(urls, ["https://sc.10086.cn/example"])
 
     def test_collect_keyword_leads_weak_anchor(self):
         e = cybercensus.Engine(argparse.Namespace(
             beian="", threads=10, timeout=5))
-        e.names = ["双流移动"]
+        e.names = ["某某移动"]
 
         def fake(q):
             if "site:" in q:
                 return []
-            return ["https://sc.10086.cn/shuangliu/index.html",
+            return ["https://sc.10086.cn/example/index.html",
                     "https://www.10086.cn/x",
                     "https://news.example.com/a"]
         orig_multi = cybercensus.search_multi_urls
@@ -1781,15 +1781,15 @@ class TestKeywordSearch(unittest.TestCase):
         # 省级运营商域成为弱锚点（只进疑似）；www 根域不整体纳入
         self.assertIn("sc.10086.cn", e.anchor["weak_domains"])
         self.assertNotIn("10086.cn", e.anchor["domains"])
-        self.assertTrue(any("双流移动" in k for k, _ in e.risk_hints))
-        self.assertIn(("sc.10086.cn", "/shuangliu/index.html", "search"),
+        self.assertTrue(any("某某移动" in k for k, _ in e.risk_hints))
+        self.assertIn(("sc.10086.cn", "/example/index.html", "search"),
                       e.web_paths)
 
     def test_content_consensus_weak_anchor(self):
         """同一运营商省域在多次搜索结果中出现 → 省级弱锚点。"""
         e = cybercensus.Engine(argparse.Namespace(
             beian="", threads=10, timeout=5))
-        e.names = ["双流电信"]
+        e.names = ["某某电信"]
         orig_multi = cybercensus.search_multi_urls
         orig_lookup = cybercensus.search_360_lookup
         cybercensus.search_multi_urls = lambda q, timeout=15: [
@@ -1806,32 +1806,32 @@ class TestKeywordSearch(unittest.TestCase):
         self.assertNotIn("189.cn", e.anchor["domains"])
 
     def test_entity_and_credit_code_pivot(self):
-        """双流移动：从搜索摘要里的法人主体/信用代码反推候选域。"""
+        """某某移动：从搜索摘要里的法人主体/信用代码反推候选域。"""
         e = cybercensus.Engine(argparse.Namespace(
             beian="", threads=10, timeout=5))
-        e.names = ["双流移动"]
+        e.names = ["某某移动"]
         orig_multi = cybercensus.search_multi_urls
         orig_lookup = cybercensus.search_360_lookup
         orig_bing = cybercensus.search_engine_lookup
         cybercensus.search_multi_urls = lambda q, timeout=15: []
         cybercensus.search_360_lookup = lambda q, timeout=15: (
-            "中国移动通信集团四川有限公司双流分公司 "
+            "中国移动通信集团四川有限公司某某分公司 "
             "统一社会信用代码：91110000100003962Y", [])
         cybercensus.search_engine_lookup = lambda q, timeout=15: ("", [])
         self.addCleanup(cybercensus.__setattr__, "search_multi_urls", orig_multi)
         self.addCleanup(cybercensus.__setattr__, "search_360_lookup", orig_lookup)
         self.addCleanup(cybercensus.__setattr__, "search_engine_lookup", orig_bing)
         e.collect_keyword_leads()
-        self.assertIn("中国移动通信集团四川有限公司双流分公司",
+        self.assertIn("中国移动通信集团四川有限公司某某分公司",
                       e.anchor["orgs"])
         self.assertIn("wap.sc.10086.cn", e.anchor["weak_domains"])
         self.assertIn("91110000100003962Y", e._code_candidates)
 
     def test_extract_legal_entities(self):
-        text = ("中国移动通信集团四川有限公司双流分公司 与 "
+        text = ("中国移动通信集团四川有限公司某某分公司 与 "
                 "中国电信股份有限公司四川分公司 均在此")
         out = cybercensus.extract_legal_entities(text, ("移动", "电信"))
-        self.assertIn("中国移动通信集团四川有限公司双流分公司", out)
+        self.assertIn("中国移动通信集团四川有限公司某某分公司", out)
         self.assertIn("中国电信股份有限公司四川分公司", out)
 
     def test_360_urls_parser(self):
@@ -2013,7 +2013,7 @@ class TestAliasVariants(unittest.TestCase):
         self.assertIn("成都移动", v)
 
     def test_unrelated_name_no_variants(self):
-        self.assertEqual(cybercensus.alias_variants("东莞市人民医院"), [])
+        self.assertEqual(cybercensus.alias_variants("某某市人民医院"), [])
 
 
 class TestAliasCache(unittest.TestCase):
