@@ -27,6 +27,10 @@ dist/
 .ui_theme
 .ui_geometry
 .ui_lang
+# 非工具类：本地保留，不入库
+docs/文章-只认证据的暴露面测绘.md
+docs/logo-render.html
+packaging/_sync_gitcode_release.py
 .env
 .env.*
 .upload_token

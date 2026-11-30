@@ -54,7 +54,7 @@ except Exception:          # 单文件运行/裁剪包时退化为内置小表
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-__version__ = "0.18.0"
+__version__ = "0.18.1"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -8216,6 +8216,125 @@ def export_stix_jsonl(assets, path, org_names=()):
                                ensure_ascii=False) + "\n")
             n += 1
     return n
+
+
+# ---------------------------------------------------------------------------
+# 版本检查 / 新版下载（GitHub 主源，GitCode 镜像兜底）
+# ---------------------------------------------------------------------------
+
+_RELEASE_APIS = (
+    "https://api.github.com/repos/Zerdon-me/CyberCensus/releases/latest",
+    "https://api.gitcode.com/api/v5/repos/chao321654987/CyberCensus/releases/latest",
+)
+_GC_RELEASE_PAGE = "https://gitcode.com/chao321654987/CyberCensus/releases/tag/"
+
+
+def _open_with_retry(req, timeout, tries=3):
+    """urlopen 带重试：本机 DNS 间歇性丢包（系统 nslookup 正常但
+    Python getaddrinfo 快速失败）时兜底；非 DNS 错误（如 403）不重试。"""
+    import time
+    import urllib.error
+    import urllib.request
+    last = None
+    for _ in range(tries):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.URLError as e:
+            if not isinstance(getattr(e, "reason", None), OSError):
+                raise
+            last = e
+            time.sleep(0.8)
+    raise last
+
+
+def compare_versions(v1, v2):
+    """语义化版本比较：v1 新于 v2 返回 1，相同返回 0，旧于返回 -1。
+
+    忽略 v 前缀与非数字后缀；解析失败按 0.0.0 处理。
+    """
+    def parts(v):
+        m = re.match(r"[vV]?(\d+)\.(\d+)\.(\d+)", str(v or ""))
+        return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+    p1, p2 = parts(v1), parts(v2)
+    return (p1 > p2) - (p1 < p2)
+
+
+def fetch_latest_release(timeout=12):
+    """查最新发行版：GitHub 优先、GitCode 镜像兜底。
+
+    返回 {"version","notes","page","packages":{名字:[镜像1,镜像2]}}；
+    两个源都失败返回 None（离线/限流时静默）。
+    """
+    import urllib.error
+
+    gh = gc = None
+    for api in _RELEASE_APIS:
+        try:
+            req = urllib.request.Request(api, headers={"User-Agent": "CyberCensus"})
+            with _open_with_retry(req, timeout=timeout) as r:
+                data = json.load(r)
+            tag = str(data.get("tag_name") or "").lstrip("vV")
+            if not tag:
+                continue
+            entry = {
+                "version": tag,
+                "notes": (data.get("body") or "")[:4000],
+                "page": data.get("html_url") or "",
+            }
+            pkgs = {}
+            for a in data.get("assets") or []:
+                nm = str(a.get("name") or "")
+                u = a.get("browser_download_url") or ""
+                if nm.startswith("CyberCensus") or nm.startswith("SHA256"):
+                    pkgs.setdefault(nm, []).append(u)
+            entry["packages"] = pkgs
+            if "github.com" in api:
+                if not entry["page"]:
+                    entry["page"] = ("https://github.com/Zerdon-me/CyberCensus/"
+                                     "releases/tag/v%s" % tag)
+                gh = entry
+            else:
+                entry.setdefault("page", _GC_RELEASE_PAGE + "v" + tag)
+                gc = entry
+        except Exception:
+            continue
+    if not gh and not gc:
+        return None
+    if gh and gc and compare_versions(gc["version"], gh["version"]) > 0:
+        gh_ = gh
+        gh_["packages"] = _merge_packages(gh.get("packages"), gc.get("packages"))
+        return gh_
+    base = gh or gc
+    base["packages"] = _merge_packages(gh.get("packages") if gh else {},
+                                       gc.get("packages") if gc else {})
+    if gh and not base["page"]:
+        base["page"] = gh["page"]
+    return base
+
+
+def _merge_packages(*pkg_dicts):
+    """合并多源发行包：同名包的多个镜像串在一起（GitHub 优先，GitCode 兜底）。"""
+    out = {}
+    for pk in pkg_dicts:
+        for nm, urls in (pk or {}).items():
+            out.setdefault(nm, [])
+            for u in urls:
+                if u not in out[nm]:
+                    out[nm].append(u)
+    return out
+
+
+def package_mirrors(pkgs, want="CyberCensus-win64.zip"):
+    """按名字取发行包镜像列表；精确名没有则模糊匹配（win64/win32/linux）。"""
+    urls = pkgs.get(want)
+    if urls:
+        return urls
+    key = "win64" if "win64" in want else "win32" if "win32" in want else "linux"
+    for nm, u in sorted(pkgs.items()):
+        if key in nm.lower():
+            return u
+    return []
 
 
 # ---------------------------------------------------------------------------

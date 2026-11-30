@@ -28,6 +28,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.request
 import webbrowser
 
 # PyInstaller 单文件模式下 __file__ 指向临时解压目录（_MEIPASS），
@@ -275,6 +276,27 @@ I18N = {
             "PDF needs local Edge/Chrome; choose HTML if no browser.",
         "保存到": "Save to", "生成": "Generate",
         "人工改判：": "Override:",
+        # —— 检查更新对话框 ——
+        "检查更新 · CyberCensus": "Check Updates · CyberCensus",
+        "// UPDATE  ·  检查更新": "// UPDATE",
+        "当前版本：v%s": "Current: v%s",
+        "正在检查新版本…": "Checking for updates…",
+        "发行说明将显示在这里。": "Release notes will appear here.",
+        "发现新版本 v%s（当前 v%s）": "New version v%s found (current v%s)",
+        "发现新版本 v%s（请前往发行页下载）": "New version v%s found (download from the release page)",
+        "✓ 已是最新版本（v%s）": "✓ Up to date (v%s)",
+        "检查失败：网络不可达或源限流，稍后再试。": "Check failed: network unreachable or rate-limited. Try again later.",
+        "🌐 前往发行页": "🌐 Release Page",
+        "⬇ 下载 Win64 完整包": "⬇ Download Win64 Bundle",
+        "📁 打开所在文件夹": "📁 Open Folder",
+        "下载中 %.1f MB / %.1f MB": "Downloading %.1f MB / %.1f MB",
+        "已下载 %.1f MB": "Downloaded %.1f MB",
+        "已保存：%s": "Saved: %s",
+        "镜像 %d 失败（%s），切换下一个…": "Mirror %d failed (%s), switching…",
+        "下载失败：所有镜像均不可达，请前往发行页手动下载。":
+            "Download failed: all mirrors unreachable. Please download from the release page.",
+        "发现新版本 v%s：左侧「检查更新」可一键下载":
+            "New version v%s available — use \"Check Updates\" in the sidebar",
     },
 }
 _LANG = "zh"
@@ -667,6 +689,7 @@ class App(ctk.CTk):
         self.after(2000, self._tick_eta)
         self.after(3000, self._cruise_poll)
         self.after(250, self._check_terms)
+        self.after(5000, self._silent_update_check)
         # 恢复上次选择的主题与语言（.ui_theme / .ui_lang）；即时重建生效
         try:
             with open(os.path.join(BASE_DIR, ".ui_lang"), "r",
@@ -781,6 +804,23 @@ class App(ctk.CTk):
                     self.winfo_width()))
             except Exception:
                 pass
+
+    def _silent_update_check(self):
+        """启动后静默查一次新版本：有新版才提示（网络失败无声）。"""
+        def job():
+            rel = cybercensus.fetch_latest_release(timeout=10)
+            if not rel:
+                return
+            try:
+                if cybercensus.compare_versions(
+                        rel["version"], cybercensus.__version__) > 0:
+                    self._queue.put((
+                        "log",
+                        tr("发现新版本 v%s：左侧「检查更新」可一键下载")
+                        % rel["version"], "+"))
+            except Exception:
+                pass
+        threading.Thread(target=job, daemon=True).start()
 
     def _set_dark_titlebar(self, dark):
         """Windows 标题栏跟随主题：夜黑=深色标题栏，昼白=浅色（DWM）。"""
@@ -1000,6 +1040,12 @@ class App(ctk.CTk):
                       border_width=1, border_color=STROKE, hover_color=CARD_HI,
                       text_color=TEXT, font=self.f_body
                       ).pack(fill="x", padx=12, pady=(12, 6))
+        ctk.CTkButton(card2, text="⟳  " + tr("检查更新"),
+                      command=self._open_update_check,
+                      height=34, corner_radius=8, fg_color="transparent",
+                      border_width=1, border_color=STROKE, hover_color=CARD_HI,
+                      text_color=ACCENT, font=self.f_body
+                      ).pack(fill="x", padx=12, pady=(0, 6))
         ctk.CTkButton(card2, text="ⓘ  " + tr("关于 / 使用条款"), command=self._open_about,
                       height=30, corner_radius=8, fg_color="transparent",
                       border_width=1, border_color=STROKE, hover_color=CARD_HI,
@@ -2643,6 +2689,180 @@ class App(ctk.CTk):
         self._append_log("已确认使用条款（仅限自有或已获书面授权的目标）", "+")
 
     # ---- 关于 ----
+    # ---- 检查更新（GitHub 主源，GitCode 镜像兜底；发现新版可一键下载） ----
+    def _open_update_check(self):
+        win = ctk.CTkToplevel(self)
+        win.title(tr("检查更新 · CyberCensus"))
+        win.geometry("640x520")
+        win.configure(fg_color=BG)
+        win.transient(self)
+        win.after(250, lambda: win.grab_set())
+
+        head = ctk.CTkFrame(win, fg_color="transparent")
+        head.pack(fill="x", padx=18, pady=(14, 4))
+        ctk.CTkLabel(head, text=tr("// UPDATE  ·  检查更新"),
+                     font=self.f_mono, text_color=ACCENT).pack(anchor="w")
+        lbl_cur = ctk.CTkLabel(
+            head, text=tr("当前版本：v%s") % cybercensus.__version__,
+            font=self.f_mono_sm, text_color=GRAY, anchor="w")
+        lbl_cur.pack(anchor="w")
+        lbl_state = ctk.CTkLabel(win, text=tr("正在检查新版本…"),
+                                 font=self.f_body, text_color=GRAY, anchor="w")
+        lbl_state.pack(fill="x", padx=18)
+        bar = ctk.CTkProgressBar(win, height=6, corner_radius=3,
+                                 progress_color=ACCENT, fg_color=CARD)
+        bar.set(0)
+        bar.pack(fill="x", padx=18, pady=(4, 0))
+        lbl_dl = ctk.CTkLabel(win, text="", font=self.f_mono_sm,
+                              text_color=GRAY, anchor="w")
+        lbl_dl.pack(fill="x", padx=18)
+
+        txt = ctk.CTkTextbox(win, fg_color=TREE_BG, text_color=TEXT,
+                             font=self.f_mono_sm, corner_radius=8,
+                             border_width=1, border_color=STROKE, height=230)
+        txt.pack(fill="both", expand=True, padx=18, pady=(8, 4))
+        txt.insert("end", tr("发行说明将显示在这里。") + "\n")
+        txt.configure(state="disabled")
+
+        row = ctk.CTkFrame(win, fg_color="transparent")
+        row.pack(fill="x", padx=18, pady=(4, 14))
+
+        def out(msg):
+            try:
+                lbl_dl.configure(text=msg)
+            except Exception:
+                pass
+
+        def open_page(url):
+            webbrowser.open(url)
+
+        def download(pkg, url, dest):
+            """下载发行包：失败自动切换下一个镜像（GitHub → GitCode）。"""
+            tmp = dest + ".part"
+            for i, u in enumerate(url):
+                try:
+                    req = urllib.request.Request(u, headers={"User-Agent": "CyberCensus"})
+                    with urllib.request.urlopen(req, timeout=60) as r, \
+                            open(tmp, "wb") as f:
+                        total = int(r.headers.get("Content-Length") or 0)
+                        got = 0
+                        while True:
+                            chunk = r.read(1 << 20)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                            got += len(chunk)
+                            if total:
+                                pct = min(1.0, got / total)
+                                bar.set(pct)
+                                out(tr("下载中 %.1f MB / %.1f MB")
+                                    % (got / 1048576.0, total / 1048576.0))
+                            else:
+                                out(tr("已下载 %.1f MB") % (got / 1048576.0))
+                    os.replace(tmp, dest)
+                    out(tr("已保存：%s") % dest)
+                    btn_folder.configure(state="normal")
+                    self._last_update_file = dest
+                    return True
+                except Exception as e:
+                    out(tr("镜像 %d 失败（%s），切换下一个…")
+                        % (i + 1, str(e)[:60]))
+            try:
+                os.path.exists(tmp) and os.remove(tmp)
+            except Exception:
+                pass
+            out(tr("下载失败：所有镜像均不可达，请前往发行页手动下载。"))
+            return False
+
+        btn_page = ctk.CTkButton(row, text=tr("🌐 前往发行页"), width=120,
+                                 state="disabled",
+                                 command=lambda: open_page(
+                                     getattr(self, "_update_page", "")
+                                     or "https://github.com/Zerdon-me/CyberCensus/releases"))
+        btn_page.pack(side="left")
+        btn_dl = ctk.CTkButton(row, text=tr("⬇ 下载 Win64 完整包"), width=150,
+                               state="disabled", command=lambda: None)
+        btn_dl.pack(side="left", padx=8)
+        btn_folder = ctk.CTkButton(row, text=tr("📁 打开所在文件夹"), width=140,
+                                   state="disabled", command=lambda: self._open_update_folder())
+        btn_folder.pack(side="left")
+        ctk.CTkButton(row, text=tr("关闭"), width=80,
+                      fg_color="transparent", border_width=1, border_color=STROKE,
+                      text_color=GRAY, hover_color=CARD_HI,
+                      command=win.destroy).pack(side="right")
+
+        def on_check(rel):
+            try:
+                if rel is None:
+                    lbl_state.configure(text=tr("检查失败：网络不可达或源限流，稍后再试。"),
+                                        text_color=ORANGE)
+                    return
+                cur = cybercensus.__version__
+                cmp = cybercensus.compare_versions(rel["version"], cur)
+                self._update_page = rel.get("page") or ""
+                btn_page.configure(state="normal")
+                txt.configure(state="normal")
+                txt.delete("1.0", "end")
+                txt.insert("end", rel.get("notes") or "")
+                txt.configure(state="disabled")
+                if cmp > 0:
+                    lbl_state.configure(
+                        text=tr("发现新版本 v%s（当前 v%s）")
+                        % (rel["version"], cur), text_color=GREEN)
+                    pkgs = rel.get("packages") or {}
+                    mirrors = cybercensus.package_mirrors(pkgs, "CyberCensus-win64.zip")
+                    if not mirrors:
+                        mirrors = cybercensus.package_mirrors(pkgs, "CyberCensus-win32.zip")
+                    if not mirrors:
+                        mirrors = cybercensus.package_mirrors(pkgs, "linux")
+                    if mirrors:
+                        def go():
+                            name = (mirrors[0].split("?")[0].rsplit("/", 1)[-1]
+                                    or "CyberCensus-release.zip")
+                            dest = os.path.join(self._update_dir(), name)
+                            btn_dl.configure(state="disabled")
+                            threading.Thread(target=download,
+                                             args=(name, mirrors, dest),
+                                             daemon=True).start()
+                        btn_dl.configure(state="normal", command=go)
+                    else:
+                        lbl_state.configure(
+                            text=tr("发现新版本 v%s（请前往发行页下载）")
+                            % rel["version"], text_color=GREEN)
+                else:
+                    lbl_state.configure(text=tr("✓ 已是最新版本（v%s）") % cur,
+                                        text_color=GREEN)
+            except Exception:
+                pass
+
+        def check():
+            rel = cybercensus.fetch_latest_release()
+            win.after(0, lambda: on_check(rel))
+
+        threading.Thread(target=check, daemon=True).start()
+
+    def _update_dir(self):
+        """下载目录：优先用户 Downloads，不可用回退程序目录。"""
+        try:
+            d = os.path.join(os.path.expanduser("~"), "Downloads")
+            if os.path.isdir(d):
+                return d
+        except Exception:
+            pass
+        return BASE_DIR
+
+    def _open_update_folder(self):
+        path = getattr(self, "_last_update_file", "")
+        if not path or not os.path.exists(path):
+            return
+        try:
+            if sys.platform.startswith("win"):
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+            else:
+                webbrowser.open("file://" + os.path.dirname(path))
+        except Exception:
+            pass
+
     def _open_about(self):
         win = ctk.CTkToplevel(self)
         win.title("关于 CyberCensus")
