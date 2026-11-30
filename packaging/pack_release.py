@@ -173,6 +173,7 @@ def main():
                "--icon", os.path.join(ROOT, "docs", "logo.ico"),
                "--add-data", "docs/logo.png;docs",
                "--add-data", "docs/logo-dark.png;docs",
+               "--add-data", "fingerprint.json;.",
                "--collect-all", "customtkinter", "--collect-all", "pypinyin",
                "asm_gui.pyw"]
         subprocess.check_call(cmd, cwd=ROOT)

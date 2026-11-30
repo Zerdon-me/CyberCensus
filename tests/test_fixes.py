@@ -685,10 +685,13 @@ class TestOutputFormats(unittest.TestCase):
     def test_default_all_formats(self):
         # 未指定 output_formats 属性 → 默认全出（向后兼容）
         files, json_path, md_path, produced = self._run_output(None)
-        self.assertEqual(len(files), 4)
+        # 4 个 CSV + 1 个 STIX 证据链 JSONL（随 json 一起出）
+        self.assertEqual(len(files), 5)
         self.assertTrue(json_path.endswith(".json"))
         self.assertTrue(md_path.endswith(".md"))
-        self.assertEqual(len(produced), 6)
+        self.assertEqual(len(produced), 7)   # md/csv×4/json/jsonl
+        self.assertIn("stix_jsonl", files)
+        self.assertTrue(files["stix_jsonl"].endswith("_stix.jsonl"))
 
     def test_combined(self):
         files, json_path, md_path, produced = self._run_output("md,csv")
