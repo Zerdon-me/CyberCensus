@@ -73,6 +73,17 @@ jobs:
           $tpl = Join-Path $env:GITHUB_WORKSPACE "nuclei-templates"
           python packaging/pack_release.py --skip-exe --templates $tpl
 
+      - name: Extract release notes from CHANGELOG
+        shell: pwsh
+        run: |
+          $md = Get-Content CHANGELOG.md -Raw
+          if ($md -match '(?s)## \[([\d.]+)\] - (\d{4}-\d{2}-\d{2})(.*?)(?=\r?\n## \[|\z)') {
+            $body = "## CyberCensus v$($Matches[1])（$($Matches[2])）`n`n$($Matches[3].Trim())`n`n---`n完整日志：[CHANGELOG.md](https://github.com/Zerdon-me/CyberCensus/blob/main/CHANGELOG.md)"
+          } else {
+            $body = "See [CHANGELOG.md](https://github.com/Zerdon-me/CyberCensus/blob/main/CHANGELOG.md)."
+          }
+          [System.IO.File]::WriteAllText("$env:GITHUB_WORKSPACE/release_body.md", $body, [System.Text.UTF8Encoding]::new($false))
+
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
@@ -80,6 +91,7 @@ jobs:
             dist/CyberCensus.exe
             dist/CyberCensus-win64.zip
             dist/SHA256SUMS.txt
+          body_path: release_body.md
           generate_release_notes: true
 
   win32:
@@ -127,6 +139,17 @@ jobs:
             Copy-Item $exe.FullName "dist/$repo.exe"
           }
 
+      - name: Extract release notes from CHANGELOG
+        shell: pwsh
+        run: |
+          $md = Get-Content CHANGELOG.md -Raw
+          if ($md -match '(?s)## \[([\d.]+)\] - (\d{4}-\d{2}-\d{2})(.*?)(?=\r?\n## \[|\z)') {
+            $body = "## CyberCensus v$($Matches[1])（$($Matches[2])）`n`n$($Matches[3].Trim())`n`n---`n完整日志：[CHANGELOG.md](https://github.com/Zerdon-me/CyberCensus/blob/main/CHANGELOG.md)"
+          } else {
+            $body = "See [CHANGELOG.md](https://github.com/Zerdon-me/CyberCensus/blob/main/CHANGELOG.md)."
+          }
+          [System.IO.File]::WriteAllText("$env:GITHUB_WORKSPACE/release_body.md", $body, [System.Text.UTF8Encoding]::new($false))
+
       - name: Download nuclei templates
         shell: pwsh
         run: |
@@ -154,6 +177,7 @@ jobs:
           files: |
             dist/CyberCensus-win32.zip
             dist/SHA256SUMS-win32.txt
+          body_path: release_body.md
 
   linux:
     needs: build
@@ -203,9 +227,15 @@ jobs:
       - name: Assemble Linux package
         run: python packaging/pack_linux.py --tools build_tools --templates nuclei-templates
 
+      - name: Extract release notes from CHANGELOG
+        run: |
+          sed -n '/^## \[/,/^## \[/p' CHANGELOG.md | sed '1d;$d' > release_body.md
+          test -s release_body.md || echo "See [CHANGELOG.md](https://github.com/Zerdon-me/CyberCensus/blob/main/CHANGELOG.md)." > release_body.md
+
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/CyberCensus-linux-x86_64.tar.gz
             dist/SHA256SUMS-linux.txt
+          body_path: release_body.md
