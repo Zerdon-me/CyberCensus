@@ -6,8 +6,39 @@
 """
 import json
 import os
+import socket
 import sys
 import urllib.request
+
+# DNS 兜底：本机解析器偶发对特定域名 getaddrinfo 失败（系统 nslookup 正常），
+# 失败时用 HOST_OVERRIDES 环境变量里的 A 记录直接覆盖（host=ip,host=ip）。
+_HOST_OVERRIDES = {}
+for _pair in os.environ.get("HOST_OVERRIDES", "").split(","):
+    if "=" in _pair:
+        _h, _ip = _pair.split("=", 1)
+        _HOST_OVERRIDES[_h.strip()] = _ip.strip()
+
+if _HOST_OVERRIDES:
+    _orig_getaddrinfo = socket.getaddrinfo
+else:
+    _orig_getaddrinfo = socket.getaddrinfo
+
+
+def _patched_getaddrinfo(host, *a, **kw):
+    if host in _HOST_OVERRIDES:
+        host = _HOST_OVERRIDES[host]
+    import time
+    last = None
+    for _ in range(4):                      # 本机 DNS 间歇丢包，重试兜底
+        try:
+            return _orig_getaddrinfo(host, *a, **kw)
+        except socket.gaierror as e:
+            last = e
+            time.sleep(0.6)
+    raise last
+
+
+socket.getaddrinfo = _patched_getaddrinfo
 
 GITCODE_TOKEN = os.environ.get("GITCODE_TOKEN", "")   # 不硬编码，避免入库泄露
 OWNER, REPO = "Zerdon-me", "CyberCensus"
