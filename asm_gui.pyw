@@ -734,6 +734,12 @@ class App(ctk.CTk):
                     w.destroy()
                 except Exception:
                     pass
+            # 窗口本体底色必须跟主题一起换：主区 transparent 框架透出的就是
+            # 窗口底色，不重设的话夜黑下会残留一块昼白浅色背景
+            try:
+                self.configure(fg_color=BG)
+            except Exception:
+                pass
             self._build_ui()
             # 恢复输入
             try:
@@ -926,9 +932,13 @@ class App(ctk.CTk):
                      anchor="w").pack(fill="x", padx=18, pady=(14, 6))
 
     def _build_sidebar(self):
-        sb = ctk.CTkFrame(self, width=268, corner_radius=0, fg_color=PANEL)
+        # 可滚动侧栏：窗口高度不够时鼠标悬停滚轮即可上下滑动，内容不再被截断
+        sb = ctk.CTkScrollableFrame(
+            self, width=268, corner_radius=0, fg_color=PANEL,
+            scrollbar_fg_color=PANEL,
+            scrollbar_button_color=STROKE,
+            scrollbar_button_hover_color=ACCENT)
         sb.grid(row=1, column=0, sticky="nsw")
-        sb.grid_propagate(False)
         self._sidebar = sb
 
         # ---- 平台卡片 ----
