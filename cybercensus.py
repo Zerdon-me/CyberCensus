@@ -54,7 +54,7 @@ except Exception:          # 单文件运行/裁剪包时退化为内置小表
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-__version__ = "0.17.7"
+__version__ = "0.18.0"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -967,6 +967,81 @@ TECH_MARKERS = [
     ("Swagger", ["swagger-ui", "swagger"]),
 ]
 
+# 指纹库外置：fingerprint.json 可热扩充（不改代码），结构：
+#   {"name": "...", "markers": ["特征1", "特征2"], "risky": "风险提示（可选）", "disable": false}
+# 文件缺失/损坏时回退内置 TECH_MARKERS；load 时同名片覆盖内置。
+def _fingerprint_path():
+    return os.path.join(_base_dir(), "fingerprint.json")
+
+
+def load_fingerprints(path=None):
+    """读外置指纹文件；同名片覆盖内置、新名追加；非法条目跳过并计数。"""
+    path = path or _fingerprint_path()
+    markers, risky, skipped = [], {}, 0
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        items = data.get("fingerprints") if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            return TECH_MARKERS, RISKY_TECH
+        builtin_names = {m[0] for m in TECH_MARKERS}
+        for it in items:
+            try:
+                if not isinstance(it, dict) or it.get("disable"):
+                    continue
+                name = str(it["name"]).strip()
+                marks = [str(m) for m in (it.get("markers") or []) if str(m).strip()]
+                if not name or not marks:
+                    continue
+                markers.append((name, marks))
+                if it.get("risky"):
+                    risky[name] = str(it["risky"])
+                # 外置同名片覆盖内置（内置的特征列表丢弃）
+                if name in builtin_names:
+                    for i, (bn, bm) in enumerate(TECH_MARKERS):
+                        if bn == name:
+                            TECH_MARKERS[i] = (name, marks)
+                            builtin_names.discard(name)
+                            break
+            except (KeyError, TypeError):
+                skipped += 1
+            except Exception:
+                skipped += 1
+        if skipped:
+            log("指纹库: %d 条格式非法已跳过（%s）" % (skipped, os.path.basename(path)), "!")
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        log("指纹库加载失败（使用内置）: %s" % str(e)[:80], "!")
+        return TECH_MARKERS, RISKY_TECH
+    # 追加全新指纹（内置没有的）
+    seen = {m[0] for m in TECH_MARKERS}
+    for name, marks in markers:
+        if name not in seen:
+            TECH_MARKERS.append((name, marks))
+            seen.add(name)
+    if risky:
+        RISKY_TECH.update(risky)
+    return TECH_MARKERS, RISKY_TECH
+
+
+def save_fingerprint_template(path=None):
+    """生成指纹库模板文件（用户照着改/社区分享）。"""
+    path = path or _fingerprint_path()
+    if os.path.exists(path):
+        return path
+    tpl = {
+        "_说明": "指纹库扩充：name+markers 必填；risky=命中时的风险提示；disable=true 停用该条；"
+                 "name 与内置同名时覆盖内置特征。修改后无需重启（每次扫描自动加载）。",
+        "fingerprints": [
+            {"name": "示例-自定义OA", "markers": ["myoa.example.com/static"], "risky": "示例：自定义 OA 历史存在上传漏洞（请删掉本条）"},
+            {"name": "Vite", "markers": ["/@vite/client"]},
+        ],
+    }
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(tpl, f, ensure_ascii=False, indent=2)
+    return path
+
 # 风险组件提示：命中即提示"建议排查对应已知漏洞家族"（不执行任何 POC）
 RISKY_TECH = {
     "泛微OA": "泛微 e-office/ecology 历史多个 RCE（文件上传/反序列化）",
@@ -1715,9 +1790,9 @@ def resolve_a(host):
 
 
 def dns_records(domain):
-    out = {"MX": [], "NS": [], "TXT": [], "A": [], "CNAME": []}
+    out = {"MX": [], "NS": [], "TXT": [], "A": [], "AAAA": [], "CNAME": []}
     if HAVE_DNS:
-        for rt in ("MX", "NS", "TXT", "A", "CNAME"):
+        for rt in ("MX", "NS", "TXT", "A", "AAAA", "CNAME"):
             try:
                 ans = dns.resolver.resolve(domain, rt, lifetime=8)
                 for r in ans:
@@ -1737,6 +1812,8 @@ def dns_records(domain):
     else:
         out["A"] = sorted(resolve_a(domain))
         # nslookup 兜底（Windows/Linux 通用）
+        out["AAAA"] = sorted(ip for ip in resolve_a(domain) if ":" in ip)
+        out["A"] = sorted(ip for ip in resolve_a(domain) if ":" not in ip)
         for rt in ("MX", "NS", "TXT"):
             try:
                 import subprocess
@@ -3194,11 +3271,12 @@ class Asset(object):
                  "emails", "phones", "authorities", "refs",
                  "site_code", "police_beian", "rdap_org", "rdap_country",
                  "trackings", "registry_ids", "asn", "asn_org",
-                 "verify_tokens", "scope", "cloud")
+                 "verify_tokens", "scope", "cloud", "ipv6")
 
     def __init__(self, host, port=None, scheme=None):
         self.host = host
         self.ip = ""
+        self.ipv6 = set()
         self.port = port
         self.scheme = scheme
         self.status = ""
@@ -3258,7 +3336,7 @@ def _merge_assets(dst, src):
     """字段级合并：集合字段取并集，标量字段空才填（src 的证据不覆盖 dst 已有值）。"""
     for s in ("source", "providers", "prov_kinds", "urls", "findings",
               "emails", "phones", "authorities", "refs", "trackings",
-              "registry_ids", "verify_tokens"):
+              "registry_ids", "verify_tokens", "ipv6"):
         getattr(dst, s).update(getattr(src, s))
     for s in ("ip", "title", "server", "scheme", "status", "beian", "prov_beian",
               "prov_cert", "prov_org", "cert_org", "cert_san", "analytics",
@@ -3474,6 +3552,7 @@ class Engine(object):
         self.domains = set()
         self.input_ips = set()
         self.spf_ips = set()      # SPF ip4:（第三方发信 IP，仅记录，不扫描不查询）
+        self.ipv6_prefixes = set()  # AAAA/SPF ip6 收集的 IPv6 地址与前缀（v6 无法扫描，只记录）
         # 说明：spf_ips 只进日志和 JSON meta，供人工研判，不参与扫描/查询
         self.assets = {}          # (host, port) -> Asset
         self.sub_map = {}         # host -> ip (被动得到)
@@ -4085,6 +4164,9 @@ class Engine(object):
     # ---- 1. 锚点建立 ----
     def build_anchors(self, probe=True):
         log("== 阶段1: 建立证据锚点 ==", "#")
+        # 指纹库外置热加载（fingerprint.json，存在才生效）
+        if os.path.isfile(_fingerprint_path()):
+            load_fingerprints()
         for name in self.names:
             self.anchor["orgs"].add(name)
             log("主体名称: %s" % name)
@@ -4261,6 +4343,11 @@ class Engine(object):
             # DNS 记录（MX/NS/TXT 只做线索记录，不作为资产，避免把第三方邮件/DNS 服务商算进来）
             rec = dns_records(d)
             txt_all = " ".join(rec.get("TXT", []))
+            # IPv6 被动收集：AAAA 记录是 v6 资产的主要来源（v6 网段无法扫描）
+            for ip6 in rec.get("AAAA", []):
+                if ip6 and ip6 not in self.ipv6_prefixes:
+                    self.ipv6_prefixes.add(ip6)
+                    log("  AAAA: %s" % ip6)
             # 域名验证令牌：同一 owner 常跨域复用，记入锚点供跨域反查
             vtoks = extract_verify_tokens(txt_all)
             if vtoks:
@@ -4301,6 +4388,12 @@ class Engine(object):
                     if ipm not in self.spf_ips:
                         self.spf_ips.add(ipm)
                         log("  SPF ip4（仅记录，不作为扫描/查询目标）: %s" % ipm)
+                for ip6 in re.findall(r"ip6:([0-9A-Fa-f:.]+(?:/\d+)?)", txt):
+                    # IPv6 发信授权：v6 被动测绘的主要来源之一（v6 网段无法扫描）
+                    if ip6 not in self.spf_ips:
+                        self.spf_ips.add(ip6)
+                        self.ipv6_prefixes.add(ip6)
+                        log("  SPF ip6（仅记录）: %s" % ip6)
                 if "include:" in txt.lower():
                     log("  SPF include: %s" % txt[:120])
 
@@ -4633,6 +4726,11 @@ class Engine(object):
                 if not best:
                     continue
                 scheme, port, info = best
+                # IPv6：存活资产做一次 AAAA 解析（v6 网段无法扫描，只被动收集）
+                try:
+                    a.ipv6.update(ip for ip in resolve_a(a.host) if ":" in ip)
+                except Exception:
+                    pass
                 a.scheme, a.port = scheme, port
                 a.status = str(info.get("status", ""))
                 a.title = info.get("title", "")
@@ -6173,7 +6271,7 @@ class Engine(object):
         for a in rows:
             groups.get(a.confidence, groups["存疑"]).append(a)
 
-        cols = ["confidence", "scope", "host", "ip", "port", "scheme", "status", "title",
+        cols = ["confidence", "scope", "host", "ip", "ipv6", "port", "scheme", "status", "title",
                 "server", "tech", "cert_org", "cert_san", "beian", "analytics",
                 "favicon", "providers", "prov_kinds", "prov_beian", "prov_cert",
                 "prov_org", "source", "evidence", "reject_reason", "urls",
@@ -6188,7 +6286,9 @@ class Engine(object):
                 w.writerow(cols)
                 for a in items:
                     w.writerow([
-                        a.confidence, a.scope, a.host, a.ip, a.port or "", a.scheme or "",
+                        a.confidence, a.scope, a.host, a.ip,
+                        ";".join(sorted(getattr(a, "ipv6", ()) or ())),
+                        a.port or "", a.scheme or "",
                         a.status, a.title, a.server, a.tech, a.cert_org, a.cert_san,
                         a.beian, a.analytics, a.favicon,
                         ";".join(sorted(a.providers)),
@@ -6234,6 +6334,15 @@ class Engine(object):
             write_csv(files["rejected"], groups["存疑"])
             write_csv(files["all"], rows)
 
+        # STIX 风格证据链 JSONL：随 json 一起出（SIEM/IOC 管道消费）
+        if "json" in fmts:
+            jsonl_path = base + "_stix.jsonl"
+            n_stix = export_stix_jsonl(
+                rows, jsonl_path,
+                org_names=sorted(self.anchor.get("orgs") or ()))
+            files["stix_jsonl"] = jsonl_path
+            log("  STIX 证据链: %d 条 → %s" % (n_stix, os.path.basename(jsonl_path)))
+
         json_path = ""
         if "json" in fmts:
             json_path = base + ".json"
@@ -6246,6 +6355,7 @@ class Engine(object):
                 "asset_graph": self.asset_graph(),
                 "ip_notes": self.ip_notes,
                 "spf_ips": sorted(self.spf_ips),
+                "ipv6_prefixes": sorted(self.ipv6_prefixes),
                 "provider_stats": self.provider_stats,
                 "provider_records": len(self.provider_records),
                 "counts": {k: len(v) for k, v in groups.items()},
@@ -8006,11 +8116,114 @@ def _fmt_clock(ts):
 
 
 # ---------------------------------------------------------------------------
+# 证据链结构化导出（STIX 风格 JSONL）：确认资产可直接喂 SIEM 当 IOC。
+# 每行一个对象：asset identity + observations + relationship 到单位锚点。
+# ---------------------------------------------------------------------------
+
+# 证据串 "A|页面备案号一致:xxx" → (类型, 权重)
+_EVIDENCE_RE = re.compile(r"^([ABC])\|([^:：]+)[:：](.*)$", re.S)
+_EVIDENCE_TYPE_MAP = {
+    "页面备案号一致": "beian-match",
+    "统一社会信用代码一致": "credit-code-match",
+    "网站标识码一致": "site-code-match",
+    "公安备案号一致": "police-beian-match",
+    "证书O=一致": "cert-org-match",
+    "RDAP注册人一致": "rdap-org-match",
+    "自有ASN": "owned-asn",
+    "统计ID一致": "tracking-id-match",
+    "统计/像素ID一致": "tracking-id-match",
+    "LEI一致": "lei-match",
+    "官方注册号一致": "registry-id-match",
+    "favicon一致": "favicon-match",
+    "联系邮箱一致": "email-match",
+    "联系电话一致": "phone-match",
+    "域名验证令牌一致": "verify-token-match",
+    "页脚单位一致": "footer-authority-match",
+    "互链目标": "hyperlink-ref",
+    "平台关键词": "platform-keyword",
+    "人工复核": "human-review",
+}
+
+
+def parse_evidence(ev_str):
+    """把 "A|页面备案号一致:川ICP备12345号" 解析成结构化 dict；解析失败返回 None。"""
+    s = ev_str or ""
+    if s.startswith("人工复核|"):
+        return {"type": "human-review", "weight": "manual",
+                "value": s.split("|", 1)[1].strip(), "label": "人工复核"}
+    m = _EVIDENCE_RE.match(s)
+    if not m:
+        return None
+    weight, label, value = m.group(1), m.group(2).strip(), m.group(3).strip()
+    etype = _EVIDENCE_TYPE_MAP.get(label, "generic-" + label)
+    return {"type": etype, "weight": weight, "value": value, "label": label}
+
+
+def stix_like_asset(a, org_names=()):
+    """Asset → STIX 2.1 风格可消费对象（JSONL 一行一个）。"""
+    host = a.host or a.ip or ""
+    scheme = a.scheme or ("https" if str(a.port) in ("443", "8443", "9443") else "http")
+    port = str(a.port or (443 if scheme == "https" else 80))
+    default = (scheme == "https" and port == "443") or (scheme == "http" and port == "80")
+    url = "%s://%s%s" % (scheme, host, "" if default else ":%s" % port)
+    observed = []
+    for ev in (a.evidence or []):
+        e = parse_evidence(ev)
+        if e:
+            observed.append(e)
+    # STIX pattern：url/host 组合成可检测表达式
+    pattern = "[domain-name:value = '%s']" % host
+    if a.ip:
+        pattern += " OR [ipv4-addr:value = '%s']" % a.ip
+    obj = {
+        "type": "observed-data",
+        "spec_version": "2.1",
+        "cybercensus:confidence": {"确认": "confirmed", "疑似": "suspected",
+                                   "存疑": "rejected"}.get(a.confidence, "unknown"),
+        "cybercensus:scope": getattr(a, "scope", "") or "",
+        "cybercensus:cloud": getattr(a, "cloud", "") or "",
+        "pattern": pattern,
+        "observations": {
+            "url": url, "host": host, "ip": a.ip or "",
+            "ipv6": sorted(getattr(a, "ipv6", ()) or ()),
+            "port": port,
+            "scheme": scheme, "status": a.status or "", "title": a.title or "",
+            "asn": a.asn or "", "asn_org": a.asn_org or "",
+            "beian": a.beian or "", "cert_org": a.cert_org or "",
+            "credit_code": a.credit_code or "",
+        },
+        "evidence": observed,
+        "reject_reason": a.reject_reason or "",
+        "sources": sorted(getattr(a, "source", ()) or ()),
+    }
+    if org_names:
+        # relationship：资产 —belongs-to→ 单位（证据越多越可信）
+        obj["relationship"] = {
+            "relationship_type": "belongs-to",
+            "target": sorted(org_names)[:3],
+            "strength": ("strong" if a.confidence == "确认"
+                         else "medium" if a.confidence == "疑似" else "weak"),
+        }
+    return obj
+
+
+def export_stix_jsonl(assets, path, org_names=()):
+    """把资产证据链写成 JSONL（每行一个 JSON 对象，SIEM/IOC 管道直接消费）。"""
+    n = 0
+    with open(path, "w", encoding="utf-8") as f:
+        for a in assets:
+            f.write(json.dumps(stix_like_asset(a, org_names),
+                               ensure_ascii=False) + "\n")
+            n += 1
+    return n
+
+
+# ---------------------------------------------------------------------------
 # 报告保留策略：定时巡航长期运行时不至于把磁盘写满
 # ---------------------------------------------------------------------------
 
 REPORT_TS_RE = re.compile(r"^cybercensus_(\d{8}_\d{6})")
-REPORT_EXTS = (".html", ".pdf", ".docx", ".txt", ".md", ".csv", ".json")
+REPORT_EXTS = (".html", ".pdf", ".docx", ".txt", ".md", ".csv", ".json", ".jsonl")
 
 
 def prune_reports(outdir, keep):

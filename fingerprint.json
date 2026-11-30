@@ -1,0 +1,17 @@
+{
+  "_说明": "指纹库扩充：name+markers 必填；risky=命中时的风险提示（可选）；disable=true 停用该条；name 与内置同名时覆盖内置特征。每次扫描自动加载，无需重启。缺省时回退内置指纹库。",
+  "fingerprints": [
+    { "name": "Coremail", "markers": ["coremail"] },
+    { "name": "亿邮邮件", "markers": ["e-you", "eyou"] },
+    { "name": "亿赛通", "markers": ["亿赛通", "esafenet"], "risky": "亿赛通 CDG 历史多个未授权 RCE（CVE-2023 系列）" },
+    { "name": "东方通TongWeb", "markers": ["tongweb"] },
+    { "name": "宝兰德BES", "markers": ["baolande", "宝兰德"] },
+    { "name": "Node-RED", "markers": ["node-red"], "risky": "Node-RED 管理台未授权 = 任意命令执行" },
+    { "name": "Metabase", "markers": ["metabase"], "risky": "Metabase CVE-2023-38646 未授权 RCE" },
+    { "name": "Halo", "markers": ["halo.run"] },
+    { "name": "若依前后端分离版", "markers": ["ruoyi-vue", "ruoyi-ui"], "risky": "RuoYi 历史多轮 SQL 注入与默认密钥反序列化" },
+    { "name": "MaxKB", "markers": ["maxkb"] },
+    { "name": "Dify", "markers": ["dify.ai"] },
+    { "name": "Nacos-V2控制台", "markers": ["console-ui/nacos"], "risky": "Nacos 历史未授权访问与默认密钥（nacos:nacos）" }
+  ]
+}

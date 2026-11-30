@@ -2,6 +2,19 @@
 
 本项目遵循语义化版本（`主版本.次版本.修订号`）。
 
+## [0.18.0] - 2026-11-30
+
+### 新增：四项 Roadmap 功能落地
+
+- **证据链结构化导出（STIX 风格 JSONL）**：每轮扫描输出 `cybercensus_<ts>_stix.jsonl`，每条资产的证据解析成 `{type, weight(A/B/C), value}` 结构（备案一致/证书O=一致/页脚单位一致等 19 种稳定类型码），带 `pattern`（domain-name/ipv4-addr 可检测表达式）、`belongs-to` relationship 与强度标注——确认资产可直接喂 Splunk/ELK/天眼当高置信 IOC
+- **IPv6 被动资产收集**：DNS 查询新增 AAAA 记录；SPF `ip6:` 授权地址收集；存活资产探测时自动解析 AAAA 存入新 `ipv6` 字段（CSV 新增列、JSON/STIX 带上）；`ipv6_prefixes` 汇总进 JSON 报告——v6 网段无法扫描，全部走被动痕迹收集
+- **指纹库外置热扩充（fingerprint.json）**：Web 指纹不再写死代码——`{name, markers, risky, disable}` 声明式格式，同名片覆盖内置、新名追加，每轮扫描自动加载；文件损坏/条目非法跳过并回退内置库；内置库 47 → 59 条（新增 Coremail/亿邮/亿赛通/东方通TongWeb/宝兰德/Node-RED/Metabase 等 12 条国产中间件与运维面板）
+- **插件开发规范文档（docs/plugin-dev.md）**：`PivotSource`/`AppSource` 接口约定、ctx 可用引擎能力表、Shodan 反查完整示例、离线测试脚手架、指纹库格式、STIX 消费端规范、合规红线
+
+### 打包
+
+- exe 打包附带 `fingerprint.json`（用户可在程序目录自行扩充指纹，无需重新打包）
+
 ## [0.17.7] - 2026-11-30
 
 ### 界面
