@@ -218,6 +218,7 @@ SIGNAL = "#0d6e8c"         # 选中项左侧信号线颜色
 # ---------------------------------------------------------------------------
 THEMES = {
     "昼白": {
+        "LOGO": "logo.png",          # 浅色主题用浅底 logo
         "ACCENT": "#0d6e8c", "ACCENT_HOVER": "#0f85a8", "ACCENT_DIM": "#0a566e",
         "RED": "#c2453a", "RED_HOVER": "#d95c50",
         "GREEN": "#2f8a5b", "ORANGE": "#b97f1f",
@@ -233,6 +234,7 @@ THEMES = {
         "TITLEBAR": True,
     },
     "夜黑": {
+        "LOGO": "logo-dark.png",     # 深色主题用深底 logo（避免白色方块突兀）
         "ACCENT": "#39b8d8", "ACCENT_HOVER": "#63cbe5", "ACCENT_DIM": "#1f7f99",
         "RED": "#ef8a80", "RED_HOVER": "#ffa198",
         "GREEN": "#63c98c", "ORANGE": "#e0b055",
@@ -431,13 +433,14 @@ class App(ctk.CTk):
         if saved and re.match(r"^\d+x\d+", saved):
             self.geometry(saved)
         else:
-            w = max(1200, min(1560, sw - 120))
-            h = max(820, min(1020, sh - 130))
+            # 默认开窗约 80% 屏幅（不再强制最大化），配合响应式缩放，
+            # 任意窗口比例都能看清全部功能
+            w = max(1160, int(sw * 0.8))
+            h = max(780, int(sh * 0.82))
             self.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2),
                                            max(0, (sh - h) // 2 - 12)))
-        if sw >= 1280 and sh >= 900:
-            self.state("zoomed")       # 常见桌面分辨率直接最大化
-        self.minsize(1024, 680)
+        self.minsize(880, 600)
+        self._ui_scale = 1.0
         self.configure(fg_color=BG)
         self.bind("<Configure>", self._save_geometry)
 
@@ -542,44 +545,48 @@ class App(ctk.CTk):
             }
         except Exception:
             snap = {}
-        for w in self.winfo_children():
+        self._ui_building = True
+        try:
+            for w in self.winfo_children():
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+            self._build_ui()
+            # 恢复输入
             try:
-                w.destroy()
+                self.var_target.set(snap.get("target", ""))
+                self.var_out.set(snap.get("out", "cybercensus_out"))
+                self.var_webhook.set(snap.get("webhook", ""))
+                self.var_watch.set(snap.get("watch", "0"))
+                self.var_ports.set(snap.get("ports", ""))
+                self.cmb_top.set(snap.get("top", "0"))
+                self.cmb_threads.set(snap.get("threads", "20"))
+                self.cmb_pages.set(snap.get("pages", "1"))
+                self.var_scope_file.set(snap.get("scope_file", ""))
+                self.var_keep.set(snap.get("keep", "0"))
             except Exception:
                 pass
-        self._build_ui()
-        # 恢复输入
-        try:
-            self.var_target.set(snap.get("target", ""))
-            self.var_out.set(snap.get("out", "cybercensus_out"))
-            self.var_webhook.set(snap.get("webhook", ""))
-            self.var_watch.set(snap.get("watch", "0"))
-            self.var_ports.set(snap.get("ports", ""))
-            self.cmb_top.set(snap.get("top", "0"))
-            self.cmb_threads.set(snap.get("threads", "20"))
-            self.cmb_pages.set(snap.get("pages", "1"))
-            self.var_scope_file.set(snap.get("scope_file", ""))
-            self.var_keep.set(snap.get("keep", "0"))
-        except Exception:
-            pass
-        # 重放日志
-        self._log_lines = list(snap.get("log") or [])
-        self.txt_log.configure(state="normal")
-        self.txt_log.delete("1.0", "end")
-        for msg, level in self._log_lines:
-            tag = {"#": "hdr", "+": "good", "!": "warn"}.get(level, "norm")
+            # 重放日志
+            self._log_lines = list(snap.get("log") or [])
+            self.txt_log.configure(state="normal")
+            self.txt_log.delete("1.0", "end")
+            for msg, level in self._log_lines:
+                tag = {"#": "hdr", "+": "good", "!": "warn"}.get(level, "norm")
+                try:
+                    self.txt_log.insert("end", "[%s] %s\n" % (level, msg), tag)
+                except Exception:
+                    self.txt_log.insert("end", "[%s] %s\n" % (level, msg))
+            self.txt_log.see("end")
+            self.txt_log.configure(state="disabled")
             try:
-                self.txt_log.insert("end", "[%s] %s\n" % (level, msg), tag)
+                self.tabview.set(snap.get("tab") or "运行日志")
             except Exception:
-                self.txt_log.insert("end", "[%s] %s\n" % (level, msg))
-        self.txt_log.see("end")
-        self.txt_log.configure(state="disabled")
-        try:
-            self.tabview.set(snap.get("tab") or "运行日志")
-        except Exception:
-            pass
-        self._set_dark_titlebar(not THEMES.get(getattr(self, "_theme_name",
-                                                        "昼白"), {}).get("TITLEBAR", True))
+                pass
+            self._set_dark_titlebar(not THEMES.get(getattr(self, "_theme_name",
+                                                            "昼白"), {}).get("TITLEBAR", True))
+        finally:
+            self._ui_building = False
 
     def _set_dark_titlebar(self, dark):
         """Windows 标题栏跟随主题：夜黑=深色标题栏，昼白=浅色（DWM）。"""
@@ -603,10 +610,12 @@ class App(ctk.CTk):
         bar.grid(row=0, column=0, columnspan=2, sticky="ew")
         bar.grid_columnconfigure(1, weight=1)
 
-        # 头栏 logo：直接用新 logo 图（与 exe 图标/social preview 同一设计）
+        # 头栏 logo：跟随主题（昼白=浅底版 / 夜黑=深底版），与 exe 图标同一设计
         try:
             from PIL import Image as _PILImage
-            _img = _PILImage.open(_asset_path("docs", "logo.png")).resize((56, 56))
+            logo_file = THEMES.get(getattr(self, "_theme_name", "昼白"),
+                                   THEMES["昼白"]).get("LOGO", "logo.png")
+            _img = _PILImage.open(_asset_path("docs", logo_file)).resize((56, 56))
             self._hdr_logo = ctk.CTkImage(light_image=_img, dark_image=_img,
                                           size=(56, 56))
             lbl_logo = ctk.CTkLabel(bar, image=self._hdr_logo, text="")
@@ -646,17 +655,39 @@ class App(ctk.CTk):
                      ).grid(row=2, column=0, columnspan=5, sticky="ew")
 
     def _save_geometry(self, event):
-        """窗口尺寸变化时记录（最大化时不覆盖，避免记下 0 尺寸）。"""
-        if event.widget is not self:
+        """窗口尺寸变化：记录尺寸 + 按宽度自适应缩放（免最大化看全功能）。"""
+        if event.widget is not self or getattr(self, "_ui_building", False):
             return
         try:
-            if self.state() == "zoomed":
-                return
-            w, h = self.winfo_width(), self.winfo_height()
-            if w > 200 and h > 200:
-                with open(os.path.join(BASE_DIR, ".ui_geometry"), "w",
-                          encoding="utf-8") as fh:
-                    fh.write("%dx%d" % (w, h))
+            if self.state() != "zoomed":
+                w, h = self.winfo_width(), self.winfo_height()
+                if w > 200 and h > 200:
+                    with open(os.path.join(BASE_DIR, ".ui_geometry"), "w",
+                              encoding="utf-8") as fh:
+                        fh.write("%dx%d" % (w, h))
+        except Exception:
+            pass
+        self._apply_responsive(event.width)
+
+    def _apply_responsive(self, width):
+        """按窗口宽度缩放控件密度：窗口小→字号/间距/侧栏自动收紧，
+        不用最大化也能看全功能；窗口恢复大→恢复原比例。"""
+        factor = max(0.62, min(1.0, width / 1500.0))
+        if abs(factor - getattr(self, "_ui_scale", 1.0)) < 0.04:
+            return
+        self._ui_scale = factor
+        try:
+            ctk.set_widget_scaling(factor)
+        except Exception:
+            pass
+        # 侧栏宽度与表格列宽按比例收紧
+        try:
+            self._sidebar.configure(width=int(268 * factor))
+        except Exception:
+            pass
+        try:
+            for col, base in getattr(self, "_tree_col_base", {}).items():
+                self.tree.column(col, width=max(40, int(base * factor)))
         except Exception:
             pass
 
@@ -1188,6 +1219,7 @@ class App(ctk.CTk):
             self.tree.heading(c, text=c,
                               command=(lambda cc=c: self._sort_by(cc)))
             self.tree.column(c, width=w, anchor="w")
+        self._tree_col_base = dict(zip(cols, widths))   # 响应式缩放的基准列宽
         vsb = ttk.Scrollbar(tab_assets, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=vsb.set)
         self.tree.pack(side="left", fill="both", expand=True)
