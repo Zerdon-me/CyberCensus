@@ -467,37 +467,130 @@ class App(ctk.CTk):
         self._eta_samples = []       # 最近的原始 ETA，取中位数抗抖动
         self._last_prog_time = 0.0
         self._prog_stage = ""
+        self._log_lines = []         # 日志缓冲（主题/语言重建 UI 后重放）
+        self._asset_filter = None
+        self._asset_by_iid = {}
+        self._ui_building = False    # 重建 UI 时禁止 _save_geometry 写文件
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
-        self._build_header()
-        self._build_sidebar()
-        self._build_main()
-        self._build_advanced_dialog()
-        self._refresh_platforms()
-        self._select_mode("标准", initial=True)
+        self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.bind("<Control-Return>", lambda e: self._on_start())
         self.after(100, self._poll)
         self.after(2000, self._tick_eta)
         self.after(3000, self._cruise_poll)
         self.after(250, self._check_terms)
-        # 恢复上次选择的主题与语言（.ui_theme / .ui_lang）
-        try:
-            with open(os.path.join(BASE_DIR, ".ui_theme"), "r",
-                      encoding="utf-8") as fh:
-                saved = fh.read().strip()
-            if saved in THEMES and saved != "昼白":
-                self._set_theme(saved)
-        except Exception:
-            pass
+        # 恢复上次选择的主题与语言（.ui_theme / .ui_lang）；即时重建生效
         try:
             with open(os.path.join(BASE_DIR, ".ui_lang"), "r",
                       encoding="utf-8") as fh:
                 saved_lang = fh.read().strip()
             if saved_lang in ("zh", "en"):
                 set_lang(saved_lang)
+        except Exception:
+            pass
+        try:
+            with open(os.path.join(BASE_DIR, ".ui_theme"), "r",
+                      encoding="utf-8") as fh:
+                saved = fh.read().strip()
+            if saved in THEMES:
+                self._theme_name = saved
+                apply_theme(saved)
+                self._set_dark_titlebar(not THEMES[saved]["TITLEBAR"])
+        except Exception:
+            self._theme_name = "昼白"
+        self._rebuild_ui()
+
+    # ------------------------------------------------------------------
+    # UI 构建 / 重建（主题与语言即时切换的基础）
+    # ------------------------------------------------------------------
+    def _build_ui(self):
+        self._build_header()
+        self._build_sidebar()
+        self._build_main()
+        self._build_advanced_dialog()
+        self._refresh_platforms()
+        self._select_mode(self._mode, initial=True)
+        self._render_assets()
+        self._cruise_reload()
+
+    def _rebuild_ui(self):
+        """销毁并重建全部界面控件（主题 / 语言切换即时生效）。
+
+        保留：扫描结果（engine）、勾选、筛选、日志、目标与高级参数输入。
+        """
+        if getattr(self, "_worker", None) and self._worker.is_alive():
+            return          # 扫描中不重建，避免状态错乱；结束后再切换
+        # 快照可保留的输入
+        snap = {}
+        try:
+            snap = {
+                "target": self.var_target.get(),
+                "out": self.var_out.get(),
+                "webhook": self.var_webhook.get(),
+                "watch": self.var_watch.get(),
+                "ports": self.var_ports.get(),
+                "top": self.cmb_top.get(),
+                "threads": self.cmb_threads.get(),
+                "pages": self.cmb_pages.get(),
+                "scope_file": self.var_scope_file.get(),
+                "keep": self.var_keep.get(),
+                "log": list(self._log_lines),
+                "tab": self.tabview.get(),
+            }
+        except Exception:
+            snap = {}
+        for w in self.winfo_children():
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        self._build_ui()
+        # 恢复输入
+        try:
+            self.var_target.set(snap.get("target", ""))
+            self.var_out.set(snap.get("out", "cybercensus_out"))
+            self.var_webhook.set(snap.get("webhook", ""))
+            self.var_watch.set(snap.get("watch", "0"))
+            self.var_ports.set(snap.get("ports", ""))
+            self.cmb_top.set(snap.get("top", "0"))
+            self.cmb_threads.set(snap.get("threads", "20"))
+            self.cmb_pages.set(snap.get("pages", "1"))
+            self.var_scope_file.set(snap.get("scope_file", ""))
+            self.var_keep.set(snap.get("keep", "0"))
+        except Exception:
+            pass
+        # 重放日志
+        self._log_lines = list(snap.get("log") or [])
+        self.txt_log.configure(state="normal")
+        self.txt_log.delete("1.0", "end")
+        for msg, level in self._log_lines:
+            tag = {"#": "hdr", "+": "good", "!": "warn"}.get(level, "norm")
+            try:
+                self.txt_log.insert("end", "[%s] %s\n" % (level, msg), tag)
+            except Exception:
+                self.txt_log.insert("end", "[%s] %s\n" % (level, msg))
+        self.txt_log.see("end")
+        self.txt_log.configure(state="disabled")
+        try:
+            self.tabview.set(snap.get("tab") or "运行日志")
+        except Exception:
+            pass
+        self._set_dark_titlebar(not THEMES.get(getattr(self, "_theme_name",
+                                                        "昼白"), {}).get("TITLEBAR", True))
+
+    def _set_dark_titlebar(self, dark):
+        """Windows 标题栏跟随主题：夜黑=深色标题栏，昼白=浅色（DWM）。"""
+        try:
+            import ctypes
+            hwnd = ctypes.windll.user32.GetParent(self.winfo_id())
+            val = ctypes.c_int(1 if dark else 0)
+            for attr in (20, 19):       # DWMWA_USE_IMMERSIVE_DARK_MODE
+                if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                        hwnd, attr, ctypes.byref(val), 4) == 0:
+                    break
         except Exception:
             pass
 
@@ -704,18 +797,24 @@ class App(ctk.CTk):
     # 主工作区
     # ------------------------------------------------------------------
     def _on_theme_change(self, name):
+        """切主题：立即重建 UI（输入/结果/日志全保留）。"""
         try:
             with open(os.path.join(BASE_DIR, ".ui_theme"), "w",
                       encoding="utf-8") as fh:
                 fh.write(name)
         except Exception:
             pass
+        self._theme_name = name
+        apply_theme(name)
         try:
-            self._set_theme(name)
+            ctk.set_appearance_mode("dark" if not THEMES[name]["TITLEBAR"]
+                                    else "light")
         except Exception:
             pass
+        self._rebuild_ui()
 
     def _on_lang_change(self, label):
+        """切语言：立即重建 UI，所有文案即时切换。"""
         lang = "en" if label == "English" else "zh"
         try:
             with open(os.path.join(BASE_DIR, ".ui_lang"), "w",
@@ -723,12 +822,8 @@ class App(ctk.CTk):
                 fh.write(lang)
         except Exception:
             pass
-        messagebox.showinfo(
-            tr("语言已切换") if _LANG == "zh" else "Language changed",
-            "界面语言将在下次启动时完全生效。\n语言偏好已保存（%s）。"
-            % ("English" if lang == "en" else "中文")
-            if lang == "en" else
-            "界面语言将在下次启动时完全生效。\n语言偏好已保存（中文）。")
+        set_lang(lang)
+        self._rebuild_ui()
 
     def _refresh_engine_rows(self):
         try:
@@ -1662,8 +1757,9 @@ class App(ctk.CTk):
                                else fg)])
         style.map("Treeview.Heading", background=[("active", head)])
 
-    # ---- 主题切换 ----
+    # ---- 主题切换（启动时恢复用；运行时切换走 _on_theme_change 重建） ----
     def _set_theme(self, name):
+        self._theme_name = name
         apply_theme(name)
         t = THEMES[name]
         try:
@@ -1676,38 +1772,11 @@ class App(ctk.CTk):
             self._sidebar.configure(fg_color=PANEL)
         except Exception:
             pass
-        for root in (self._header, self._sidebar):
-            for w in self._walk_widgets(root):
-                self._recolor(w)
         self._style_treeview()
         self._apply_log_palette("dark")
         self._select_mode(self._mode)
         self._apply_card_styles()
         self._render_assets()
-
-    def _walk_widgets(self, root):
-        out = []
-        stack = [root]
-        while stack:
-            w = stack.pop()
-            out.append(w)
-            try:
-                stack.extend(w.winfo_children())
-            except Exception:
-                pass
-        return out
-
-    def _recolor(self, w):
-        """按控件类型把新主题颜色刷上去（尽力而为，属性不存在就跳过）。"""
-        cls = w.winfo_class()
-        try:
-            if cls == "CTkFrame":
-                # 卡片底色 vs 面板底色：卡片画在侧栏/主区内，用 CARD
-                w.configure(fg_color=CARD)
-            elif cls == "CTkLabel":
-                w.configure(text_color=TEXT)
-        except Exception:
-            pass
 
     def _on_tab_change(self):
         pass   # 预留：点击标签页时的钩子
@@ -2873,6 +2942,10 @@ class App(ctk.CTk):
 
     # ---- 日志输出 ----
     def _append_log(self, msg, level="*"):
+        # 缓冲（主题/语言重建 UI 后重放）；超长截断防内存增长
+        self._log_lines.append((msg, level))
+        if len(self._log_lines) > 2000:
+            self._log_lines = self._log_lines[-1500:]
         tag = {"#": "hdr", "+": "good", "!": "warn"}.get(level, "norm")
         self.txt_log.configure(state="normal")
         try:
