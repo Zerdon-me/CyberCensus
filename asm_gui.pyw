@@ -71,6 +71,12 @@ I18N = {
         "定时巡航": "Scheduler",
         "开始测绘": "Start Scan", "停止并输出": "Stop & Save",
         "生成报告…": "Export Report…", "打开输出文件夹": "Open Output Folder",
+        "⏹ 停止并输出": "⏹ Stop & Save",
+        "⬇  生成报告…": "⬇  Export Report…",
+        "📁 打开输出文件夹": "📁 Open Output Folder",
+        "🌐 查看网页报告": "🌐 View HTML Report",
+        "📄 查看MD报告": "📄 View MD Report",
+        "☑ 取消全选": "☑ Deselect All", "☐ 全选": "☐ Select All",
         "查看网页报告": "View HTML Report", "查看MD报告": "View MD Report",
         "全选": "Select All", "取消全选": "Deselect All",
         "标记确认": "Confirm", "标记疑似": "Suspect",
@@ -96,12 +102,179 @@ I18N = {
         "应用名": "App", "开发者": "Developer", "包名": "Bundle ID",
         "归属依据": "Basis",
         "任务": "Task", "周期": "Interval", "上次运行": "Last Run",
+        "● 就绪": "● Ready", "● 运行中": "● Running",
+        "● 扫描完成": "● Scan Complete", "● 未发现资产": "● No Assets",
+        "● 出错": "● Error", "● 报告已生成": "● Report Ready",
+        "● 报告生成失败": "● Report Failed",
+        "● 已复制 %d 条": "● Copied %d", "● 已导出选中资产": "● Exported",
+        "0.zone 零零信安": "0.zone", "鹰图 Hunter": "Hunter",
+        "ZoomEye 知道创宇": "ZoomEye", "360 Quake": "Quake",
         "下次运行": "Next Run", "状态": "Status",
         "搜索主机 / IP / 标题…": "Search host / IP / title…",
         "点击上方卡片筛选；再次点击取消 · 双击资产行可人工复核":
             "Click a card to filter; click again to reset · double-click a row to review",
         "// THEME  ·  主题": "// THEME",
         "// LANGUAGE  ·  语言": "// LANGUAGE",
+        # —— 侧栏分区 / 目标区 ——
+        "// 01  PLATFORMS  ·  测绘平台": "// 01  PLATFORMS",
+        "// 02  ENGINES  ·  增强引擎（本机安装）": "// 02  ENGINES (LOCAL)",
+        "// 03  CONFIG  ·  配置": "// 03  CONFIG",
+        "// TARGET  ·  测绘目标": "// TARGET  ·  TARGET",
+        "名称 / 域名 / IP / 网段 · 支持多个": "Name / domain / IP / CIDR · multiple",
+        "单位名称 / 域名 / IP / 网段 —— 空格或逗号分隔":
+            "Org name / domain / IP / CIDR — separate by space or comma",
+        "AUTO-DETECT · 自动识别输入类型…": "AUTO-DETECT · detecting input type…",
+        "识别：": "Detected: ", "名称×%d": "name×%d", "域名×%d": "domain×%d",
+        "IP×%d": "IP×%d",
+        "// MODE  ·  扫描模式（点击卡片切换）": "// MODE  ·  Scan Mode (click a card)",
+        "我已获得书面授权（主动模式必勾）":
+            "I have written authorization (required for active mode)",
+        "待开始": "idle", "准备": "prepare", "扫描": "scanning",
+        "100%% · 用时 %s": "100%% · elapsed %s",
+        "0% · 估算中…": "0% · estimating…",
+        "%d%% · %s · 估算中…": "%d%% · %s · estimating…",
+        "%d%% · %s · 约剩 %s": "%d%% · %s · ~%s left",
+        "%s · 当前阶段较慢…": "%s · current stage is slow…",
+        "⏹ 停止监控": "⏹ Stop Monitor", "0% · 出错": "0% · error",
+        "⚙  高级参数 // ADVANCED": "⚙  Advanced // ADVANCED",
+        # —— 模式说明 / 能力标签 / 统计卡片 ——
+        "不向目标发送任何请求；仅 subfinder 属于纯被动外部工具":
+            "Sends no requests to targets; only subfinder (pure passive)",
+        "只探测主域名建立锚点，httpx / wafw00f 参与":
+            "Probes main domains for anchors; httpx / wafw00f engaged",
+        "对疑似资产补一次 HTTP 复核（会触碰目标）":
+            "HTTP re-verification of suspected assets (touches targets)",
+        "端口扫描 + Web 指纹 + 敏感路径 + nuclei（需授权）":
+            "Port scan + web fingerprint + sensitive paths + nuclei (auth required)",
+        "零触碰": "No-touch", "锚点探测": "Anchor probe", "存活复核": "Alive check",
+        "端口扫描": "Port scan", "敏感路径": "Sens. paths", "8 被动源": "8 passive",
+        "被动源": "Passive src",
+        "A ≥ 1 或 B ≥ 2 · 点击筛选": "A ≥1 or B ≥2 · click to filter",
+        "B = 1 或 C ≥ 1 · 点击筛选": "B =1 or C ≥1 · click to filter",
+        "无关联证据 · 点击筛选": "No evidence · click to filter",
+        "确认 · 强证据 ≥1": "Confirmed · strong evidence ≥1",
+        "疑似 · 较强证据 ≥2": "Suspected · medium evidence ≥2",
+        "剔除 · 证据不足": "Rejected · insufficient evidence",
+        "已选 0": "Selected 0", "已选 %d": "Selected %d",
+        "仅显示：%s（%d / 共 %d）· 再次点击卡片恢复全部":
+            "Showing: %s (%d / %d) · click the card again to reset",
+        "显示全部 %d 个资产 · 点击卡片筛选；再次点击取消 · 双击资产行可人工复核":
+            "Showing all %d assets · click a card to filter; click again to reset · double-click a row to review",
+        "存疑/剔除": "Reject",
+        # —— 定时巡航 ——
+        "任务文件": "Tasks file", "浏览…": "Browse…", "刷新": "Refresh",
+        "+ 当前目标": "+ Add current", "■ 停止": "■ Stop",
+        "▶ 启动后台巡航": "▶ Start Daemon", "立即执行一次": "Run Due Now",
+        "任务文件不存在：%s": "Tasks file not found: %s",
+        "任务文件解析失败：%s": "Failed to parse tasks file: %s",
+        "共 %d 个任务；状态文件：%s.state.json": "%d tasks; state file: %s.state.json",
+        "后台巡航运行中（PID %s），日志：cybercensus_cruise.log":
+            "Daemon running (PID %s), log: cybercensus_cruise.log",
+        "后台巡航已停止": "Daemon stopped",
+        "正在执行本轮到期任务（PID %s）…": "Running due tasks (PID %s)…",
+        "后台巡航已退出（rc=%s）": "Daemon exited (rc=%s)",
+        # —— 高级参数对话框 ——
+        "// ADVANCED  ·  高级参数（修改后立即生效）":
+            "// ADVANCED  ·  changes apply immediately",
+        "高级参数 · CyberCensus": "Advanced · CyberCensus",
+        "并发线程": "Threads", "平台翻页": "Pages",
+        "打印平台查询语句（排障）": "Print platform queries (debug)",
+        "常用端口前N": "Top ports", "自定义端口": "Custom ports",
+        "全端口(慢)": "All ports (slow)", "C段扩展(仅主动)": "/24 expand (active)",
+        "输出目录": "Output dir",
+        "敏感路径探测(.git/.env等，主动模式必查)":
+            "Sensitive paths (.git/.env etc., active mode)",
+        "调用增强引擎(subfinder/httpx/wafw00f/nuclei，本机安装)":
+            "External engines (subfinder/httpx/wafw00f/nuclei, local install)",
+        "告警Webhook": "Webhook",
+        "钉钉/企业微信/飞书机器人 URL（可选）":
+            "DingTalk/WeCom/Feishu bot URL (optional)",
+        "APP/小程序包": "APK / mini-app",
+        "APK / .wxapkg 文件或目录，多个用 ; 分隔（本地静态扫描）":
+            "APK / .wxapkg files or dir, ; separated (static scan)",
+        "理解结果JSON": "Intel JSON",
+        "外部模型/子 agent 产出的 intel.json（别名/查询词/候选域）":
+            "intel.json from external model/agent (aliases/queries/candidates)",
+        "极速模式：跳过慢速阶段、缩短超时、提高并发（覆盖会下降）":
+            "Turbo mode: skip slow stages, shorter timeouts, higher concurrency (coverage drops)",
+        "采集路径线索：robots.txt / sitemap.xml / 前端 JS API（主动 GET）":
+            "Path hints: robots.txt / sitemap.xml / JS APIs (active GET)",
+        "平台关键词检索：title/body 搜短名（如“双流移动”，仅疑似线索）":
+            "Platform keyword search for short names (suspected leads only)",
+        "目标 ASN": "Target ASN",
+        "AS12345（可多个，逗号分隔）；只列宣告网段作线索":
+            "AS12345 (multiple, comma separated); lists announced prefixes as leads",
+        "扫描这些网段（授权！上限 4096 IP）":
+            "Scan these prefixes (authorized! max 4096 IPs)",
+        "持续监控": "Monitor",
+        "分钟；0=关闭。每轮扫描结束自动重扫并对比基线（Ctrl+C/关闭窗口停止）":
+            "min; 0=off. Auto re-scan & compare baseline each round (Ctrl+C stops)",
+        "资产范围文件": "Scope file",
+        "每行一个 URL/域名/IP，结果标注为 范围内/相似/无关":
+            "One URL/domain/IP per line; results tagged in-scope/similar/other",
+        "只看范围内/相似资产（过滤无关项）": "Only in-scope/similar (filter others)",
+        "报告保留": "Keep reports",
+        "轮；0=不清理。长期巡航建议 20~50，只删旧报告不动基线":
+            "rounds; 0=keep all. For long cruises 20~50 is recommended",
+        "端口字典": "Ports file",
+        "端口字典文件：每行/逗号分隔，支持 8000-8100 与 # 注释":
+            "Ports file: per-line/comma separated, ranges 8000-8100, # comments",
+        "提示：平台翻页越多越慢、越费配额；全端口扫描建议仅在授权窗口期使用。":
+            "More pages = slower & more quota; full-port scans only in authorized windows.",
+        "完成": "Done", "关闭": "Close", "文件…": "File…", "目录…": "Dir…",
+        # —— 引擎更新对话框 ——
+        "// ENGINE UPDATE  ·  官方 Release 自动升级":
+            "// ENGINE UPDATE  ·  official releases",
+        "subfinder / httpx / nuclei 来自 ProjectDiscovery 官方；"
+        "wafw00f 随发布包更新。下载失败会自动尝试镜像。":
+            "subfinder / httpx / nuclei come from ProjectDiscovery official releases; "
+            "wafw00f updates with the release package. Mirrors are tried on failure.",
+        "点击「检查更新」查看本地版本与官方最新版本。\n":
+            "Click \"Check\" to compare local versions with official latest.\n",
+        "检查更新": "Check", "一键更新": "Update All", "更新模板": "Update Templates",
+        # —— 条款 / 关于 ——
+        "使用条款确认 · CyberCensus": "Terms Confirmation · CyberCensus",
+        "// 使用前请确认": "// BEFORE YOU USE",
+        "CyberCensus 仅限自有资产或已获明确书面授权的目标使用":
+            "CyberCensus is for your own assets or explicitly authorized targets only",
+        "我已阅读并同意 TERMS.md，且仅对自有或已获书面授权的目标使用":
+            "I have read and agree to TERMS.md and will only use it on authorized targets",
+        "阅读完整条款": "Read Full Terms", "退出": "Exit",
+        "同意并继续": "Agree & Continue",
+        "互联网暴露面测绘工具 · v%s": "Internet Exposure Mapper · v%s",
+        "许可证：Apache-2.0": "License: Apache-2.0",
+        "仅限自有资产或已获明确书面授权的目标使用。":
+            "Own assets or explicitly authorized targets only.",
+        "默认被动优先；主动扫描会真实访问目标，请先确认授权。":
+            "Passive-first by default; active scans touch targets — confirm authorization.",
+        "条款：TERMS.md（使用条款与免责声明）":
+            "Terms: TERMS.md (terms & disclaimer)",
+        "关联源": "Pivot Sources", "打开 TERMS": "Open TERMS",
+        "打开 GitHub": "Open GitHub",
+        # —— Key 对话框 / 报告对话框 ——
+        "显示明文": "Show", "保存": "Save", "取消": "Cancel",
+        "（未配Key）": " (no key)",
+        "选择要导出的报告格式": "Choose report formats",
+        "可多选；每个格式的用途见括号说明":
+            "Multiple allowed; see hints per format",
+        "网页报告（HTML）—— 带资产关系图，适合交付、浏览器直接查看/打印":
+            "HTML report — with asset graph, view/print in browser",
+        "PDF 报告 —— 由 HTML 无头打印生成，适合邮件、存档、打印（需 Edge/Chrome）":
+            "PDF report — headless-printed from HTML (needs Edge/Chrome)",
+        "Word 报告（DOCX）—— 可编辑，适合二次编写、加公司抬头":
+            "Word report (DOCX) — editable, for follow-up editing",
+        "纯文本报告（TXT）—— 适合贴聊天工具、工单系统、邮件正文":
+            "Plain text report (TXT) — for chat / ticket / email body",
+        "Markdown 报告（MD）—— 纯文本带排版标记，适合 Git/文档系统":
+            "Markdown report (MD) — for Git / doc systems",
+        "资产台账（CSV）—— 适合 Excel 管理、筛选、交付客户":
+            "Asset ledger (CSV) — for Excel filtering & delivery",
+        "原始数据（JSON）—— 完整结构化数据，适合程序二次处理":
+            "Raw data (JSON) — structured, for further processing",
+        "提示：PDF 依赖本机 Edge/Chrome；没有浏览器时请选 HTML。":
+            "PDF needs local Edge/Chrome; choose HTML if no browser.",
+        "保存到": "Save to", "生成": "Generate",
+        "人工改判：": "Override:",
     },
 }
 _LANG = "zh"
@@ -403,6 +576,15 @@ def asset_rows(eng, max_evidence=2):
 # 主窗口
 # ---------------------------------------------------------------------------
 class App(ctk.CTk):
+    def _set_scaling(self, new_widget_scaling, new_window_scaling):
+        """覆盖 CTk 默认实现：只更新缩放系数（各控件自行重绘），
+        不按旧尺寸回设窗口 geometry —— 否则会和响应式缩放/用户手动
+        缩放互相打架（窗口跳回旧大小、越缩越大）。"""
+        from customtkinter.windows.widgets.scaling.scaling_base_class import (
+            CTkScalingBaseClass)
+        CTkScalingBaseClass._set_scaling(self, new_widget_scaling,
+                                         new_window_scaling)
+
     def __init__(self):
         super().__init__()
         ctk.set_appearance_mode("dark")
@@ -580,13 +762,19 @@ class App(ctk.CTk):
             self.txt_log.see("end")
             self.txt_log.configure(state="disabled")
             try:
-                self.tabview.set(snap.get("tab") or "运行日志")
+                self.tabview.set(snap.get("tab") or tr("运行日志"))
             except Exception:
                 pass
             self._set_dark_titlebar(not THEMES.get(getattr(self, "_theme_name",
                                                             "昼白"), {}).get("TITLEBAR", True))
         finally:
             self._ui_building = False
+            # 重建后主动触发一次自适应缩放（窗口尺寸没变时 Configure 不会再触发）
+            try:
+                self.after(150, lambda: self._apply_responsive(
+                    self.winfo_width()))
+            except Exception:
+                pass
 
     def _set_dark_titlebar(self, dark):
         """Windows 标题栏跟随主题：夜黑=深色标题栏，昼白=浅色（DWM）。"""
@@ -643,7 +831,7 @@ class App(ctk.CTk):
         self.lbl_mode_tag.grid(row=0, column=3, rowspan=2, padx=(0, 10))
 
         # 状态胶囊
-        self.var_status = ctk.StringVar(value="● 就绪")
+        self.var_status = ctk.StringVar(value=tr("● 就绪"))
         self.lbl_status = ctk.CTkLabel(
             bar, textvariable=self.var_status, font=ctk.CTkFont(size=12, weight="bold"),
             text_color=GRAY, fg_color=CARD, corner_radius=12, padx=14, height=26,
@@ -669,15 +857,48 @@ class App(ctk.CTk):
             pass
         self._apply_responsive(event.width)
 
-    def _apply_responsive(self, width):
-        """按窗口宽度缩放控件密度：窗口小→字号/间距/侧栏自动收紧，
-        不用最大化也能看全功能；窗口恢复大→恢复原比例。"""
-        factor = max(0.62, min(1.0, width / 1500.0))
+    def _apply_responsive(self, width=None):
+        """按「内容实际需要宽度 / 窗口宽度」收敛缩放：不管 DPI、分辨率、
+        主题语言，窗口小→自动收紧到刚好全部塞下；窗口大→恢复原比例。
+
+        注意：ctk.set_widget_scaling 内部会按它记录的旧窗口尺寸强制回设
+        geometry（ctk_tk._set_scaling），必须立即改回用户当前尺寸，否则
+        窗口会跳回旧大小、与用户的手动缩放打架。
+        """
+        if getattr(self, "_rs_busy", False):
+            return
+        try:
+            self.update_idletasks()
+        except Exception:
+            pass
+        if width is None:
+            width = self.winfo_width()
+        # 基准 = 缩放 1.0 时内容请求宽度（首次测量，只记一次）
+        if getattr(self, "_content_base", None) is None:
+            try:
+                req = self.winfo_reqwidth()
+            except Exception:
+                req = 0
+            self._content_base = max(req, 1180)
+        base = self._content_base
+        if width < 100 or base <= 0:
+            return
+        factor = max(0.55, min(1.0, (width - 24) / float(base)))
         if abs(factor - getattr(self, "_ui_scale", 1.0)) < 0.04:
             return
+        self._rs_busy = True
         self._ui_scale = factor
         try:
+            w = max(200, self.winfo_width())
+            h = max(200, self.winfo_height())
             ctk.set_widget_scaling(factor)
+            # 夺回窗口尺寸：CTk 刚把它按旧尺寸重设了一遍
+            try:
+                self._current_width = w
+                self._current_height = h
+                tkinter.Tk.geometry(self, "%dx%d" % (w, h))
+            except Exception:
+                pass
         except Exception:
             pass
         # 侧栏宽度与表格列宽按比例收紧
@@ -686,10 +907,12 @@ class App(ctk.CTk):
         except Exception:
             pass
         try:
-            for col, base in getattr(self, "_tree_col_base", {}).items():
-                self.tree.column(col, width=max(40, int(base * factor)))
+            for col, b in getattr(self, "_tree_col_base", {}).items():
+                self.tree.column(col, width=max(40, int(b * factor)))
         except Exception:
             pass
+        # 防抖：缩放引发的 Configure 风暴期间不再响应
+        self.after(500, lambda: setattr(self, "_rs_busy", False))
 
     def _set_status(self, text, color):
         self.var_status.set(text)
@@ -709,7 +932,7 @@ class App(ctk.CTk):
         self._sidebar = sb
 
         # ---- 平台卡片 ----
-        self._section(sb, "// 01  PLATFORMS  ·  测绘平台")
+        self._section(sb, tr("// 01  PLATFORMS  ·  测绘平台"))
         card = ctk.CTkFrame(sb, corner_radius=10, fg_color=CARD,
                             border_width=1, border_color=STROKE)
         card.pack(fill="x", padx=14)
@@ -717,7 +940,7 @@ class App(ctk.CTk):
         self.var_platforms = {}
         for name, label in PLATFORM_LABELS:
             var = ctk.BooleanVar(value=True)
-            sw = ctk.CTkSwitch(card, text=label, variable=var, onvalue=True,
+            sw = ctk.CTkSwitch(card, text=tr(label), variable=var, onvalue=True,
                                offvalue=False, font=self.f_body,
                                progress_color=ACCENT, button_color=ACCENT)
             sw.pack(anchor="w", padx=14, pady=5)
@@ -728,7 +951,7 @@ class App(ctk.CTk):
                      ).pack(anchor="w", padx=14, pady=(6, 12))
 
         # ---- 本机外部引擎（状态面板）----
-        self._section(sb, "// 02  ENGINES  ·  增强引擎（本机安装）")
+        self._section(sb, tr("// 02  ENGINES  ·  增强引擎（本机安装）"))
         card3 = ctk.CTkFrame(sb, corner_radius=10, fg_color=CARD,
                              border_width=1, border_color=STROKE)
         card3.pack(fill="x", padx=14)
@@ -758,7 +981,7 @@ class App(ctk.CTk):
         self.btn_update_tools.pack(fill="x", padx=12, pady=(0, 12))
 
         # ---- 操作 ----
-        self._section(sb, "// 03  CONFIG  ·  配置")
+        self._section(sb, tr("// 03  CONFIG  ·  配置"))
         card2 = ctk.CTkFrame(sb, corner_radius=10, fg_color=CARD,
                              border_width=1, border_color=STROKE)
         card2.pack(fill="x", padx=14)
@@ -815,9 +1038,9 @@ class App(ctk.CTk):
             pass
         ctk.CTkLabel(legend, text="// EVIDENCE GRADE", font=self.f_mono_sm,
                      text_color=GRAY, anchor="w").pack(fill="x")
-        for color, label in ((GREEN, "确认 · 强证据 ≥1"),
-                             (ORANGE, "疑似 · 较强证据 ≥2"),
-                             (GRAY, "剔除 · 证据不足")):
+        for color, label in ((GREEN, tr("确认 · 强证据 ≥1")),
+                             (ORANGE, tr("疑似 · 较强证据 ≥2")),
+                             (GRAY, tr("剔除 · 证据不足"))):
             ctk.CTkLabel(legend, text="● " + label, font=self.f_mono_sm,
                          text_color=color, anchor="w").pack(fill="x", pady=1)
         ctk.CTkLabel(legend, text="PASSIVE-FIRST · A/B/C GRADING",
@@ -882,19 +1105,19 @@ class App(ctk.CTk):
         win.configure(fg_color=BG)
         win.transient(self)
         win.after(300, lambda: win.grab_set())
-        ctk.CTkLabel(win, text="// ENGINE UPDATE  ·  官方 Release 自动升级",
+        ctk.CTkLabel(win, text=tr("// ENGINE UPDATE  ·  官方 Release 自动升级"),
                      font=self.f_mono, text_color=ACCENT).pack(
                          anchor="w", padx=18, pady=(14, 2))
         ctk.CTkLabel(
-            win, text="subfinder / httpx / nuclei 来自 ProjectDiscovery 官方；"
-                      "wafw00f 随发布包更新。下载失败会自动尝试镜像。",
+            win, text=tr("subfinder / httpx / nuclei 来自 ProjectDiscovery 官方；"
+                      "wafw00f 随发布包更新。下载失败会自动尝试镜像。"),
             font=self.f_mono_sm, text_color=GRAY, anchor="w",
             wraplength=730, justify="left").pack(anchor="w", padx=18)
         txt = ctk.CTkTextbox(win, fg_color=TREE_BG, text_color=TEXT,
                              font=self.f_mono_sm, corner_radius=8,
                              border_width=1, border_color=STROKE)
         txt.pack(fill="both", expand=True, padx=18, pady=(10, 8))
-        txt.insert("end", "点击「检查更新」查看本地版本与官方最新版本。\n")
+        txt.insert("end", tr("点击「检查更新」查看本地版本与官方最新版本。\n"))
 
         row = ctk.CTkFrame(win, fg_color="transparent")
         row.pack(fill="x", padx=18, pady=(0, 14))
@@ -983,24 +1206,24 @@ class App(ctk.CTk):
                 out(("  [OK] " if ok else "  [FAIL] ") + msg)
             run_job(_fn)
 
-        btn_check = ctk.CTkButton(row, text="检查更新", width=110, height=32,
+        btn_check = ctk.CTkButton(row, text=tr("检查更新"), width=110, height=32,
                                   corner_radius=8, fg_color=ACCENT,
                                   text_color=ON_ACCENT, hover_color=ACCENT_HOVER,
                                   command=check, font=self.f_body)
         btn_check.pack(side="left")
-        btn_update = ctk.CTkButton(row, text="一键更新", width=110, height=32,
+        btn_update = ctk.CTkButton(row, text=tr("一键更新"), width=110, height=32,
                                    corner_radius=8, fg_color="transparent",
                                    border_width=1, border_color=ACCENT,
                                    text_color=ACCENT, hover_color=CARD_HI,
                                    command=update_all, font=self.f_body)
         btn_update.pack(side="left", padx=(10, 0))
-        btn_tpl = ctk.CTkButton(row, text="更新模板", width=110, height=32,
+        btn_tpl = ctk.CTkButton(row, text=tr("更新模板"), width=110, height=32,
                                 corner_radius=8, fg_color="transparent",
                                 border_width=1, border_color=STROKE,
                                 text_color=TEXT, hover_color=CARD_HI,
                                 command=update_tpl, font=self.f_body)
         btn_tpl.pack(side="left", padx=(10, 0))
-        ctk.CTkButton(row, text="关闭", width=80, height=32, corner_radius=8,
+        ctk.CTkButton(row, text=tr("关闭"), width=80, height=32, corner_radius=8,
                       fg_color="transparent", border_width=1, border_color=STROKE,
                       text_color=GRAY, hover_color=CARD_HI,
                       command=win.destroy, font=self.f_body
@@ -1019,25 +1242,25 @@ class App(ctk.CTk):
         card_t.pack(fill="x")
         head = ctk.CTkFrame(card_t, fg_color="transparent")
         head.pack(fill="x", padx=16, pady=(9, 2))
-        ctk.CTkLabel(head, text="// TARGET  ·  测绘目标", font=self.f_mono_sm,
+        ctk.CTkLabel(head, text=tr("// TARGET  ·  测绘目标"), font=self.f_mono_sm,
                      text_color=ACCENT).pack(side="left")
-        ctk.CTkLabel(head, text="名称 / 域名 / IP / 网段 · 支持多个", font=self.f_mono_sm,
+        ctk.CTkLabel(head, text=tr("名称 / 域名 / IP / 网段 · 支持多个"), font=self.f_mono_sm,
                      text_color=GRAY).pack(side="right")
         self.var_target = ctk.StringVar()
         self.ent_target = ctk.CTkEntry(
             card_t, textvariable=self.var_target, height=42,
             font=ctk.CTkFont(size=14), corner_radius=8, border_color=STROKE,
             fg_color=TREE_BG,
-            placeholder_text="单位名称 / 域名 / IP / 网段 —— 空格或逗号分隔")
+            placeholder_text=tr("单位名称 / 域名 / IP / 网段 —— 空格或逗号分隔"))
         self.ent_target.pack(fill="x", padx=16, pady=(2, 2))
         self.ent_target.bind("<KeyRelease>", lambda e: self._preview_target())
-        self.lbl_preview = ctk.CTkLabel(card_t, text="AUTO-DETECT · 自动识别输入类型…",
+        self.lbl_preview = ctk.CTkLabel(card_t, text=tr("AUTO-DETECT · 自动识别输入类型…"),
                                         text_color=GRAY, font=self.f_mono_sm,
                                         anchor="w")
         self.lbl_preview.pack(anchor="w", padx=16, pady=(0, 7))
 
         # ---- 模式卡片（点击切换，视觉差异明显） ----
-        self._section(m, "// MODE  ·  扫描模式（点击卡片切换）")
+        self._section(m, tr("// MODE  ·  扫描模式（点击卡片切换）"))
         frm_modes = ctk.CTkFrame(m, fg_color="transparent")
         frm_modes.pack(fill="x")
         for c in range(len(MODE_ORDER)):
@@ -1062,7 +1285,7 @@ class App(ctk.CTk):
             code_lbl = ctk.CTkLabel(card, text=code, font=self.f_mono_sm,
                                     text_color=GRAY, anchor="w")
             code_lbl.grid(row=2, column=0, sticky="w", padx=12)
-            chip = ctk.CTkLabel(card, text=" · ".join(chips), font=self.f_mono_sm,
+            chip = ctk.CTkLabel(card, text=" · ".join(tr(c) for c in chips), font=self.f_mono_sm,
                                 text_color=GRAY, anchor="w", justify="left",
                                 wraplength=170)
             chip.grid(row=3, column=0, sticky="w", padx=12, pady=(4, 8))
@@ -1082,7 +1305,7 @@ class App(ctk.CTk):
         self.cap_row.pack(fill="x", padx=14, pady=(6, 1))
         self.cap_labels = {}
         for key in ("被动源", "subfinder", "httpx", "wafw00f", "端口扫描", "nuclei"):
-            lbl = ctk.CTkLabel(self.cap_row, text=key, font=self.f_mono_sm,
+            lbl = ctk.CTkLabel(self.cap_row, text=tr(key), font=self.f_mono_sm,
                                text_color=GRAY)
             lbl.pack(side="left", padx=(0, 16))
             self.cap_labels[key] = lbl
@@ -1092,19 +1315,21 @@ class App(ctk.CTk):
 
         self.var_auth = ctk.BooleanVar(value=False)
         self.sw_auth = ctk.CTkSwitch(
-            box, text="我已获得书面授权（主动模式必勾）", variable=self.var_auth,
+            box, text=tr("我已获得书面授权（主动模式必勾）"), variable=self.var_auth,
             text_color=RED, progress_color=RED, button_color=RED, font=self.f_mono_sm)
 
         # ---- 运行行 ----
         frm_run = ctk.CTkFrame(m, fg_color="transparent")
         frm_run.pack(fill="x", pady=(8, 0))
         self.btn_start = ctk.CTkButton(
-            frm_run, text="▶  开始测绘 · 标准", width=200, height=42, corner_radius=9,
+            frm_run, text="▶  " + tr("开始测绘") + " · " + tr("标准"),
+            width=200, height=42, corner_radius=9,
             font=ctk.CTkFont(size=15, weight="bold"), fg_color=ACCENT,
             hover_color=ACCENT_HOVER, text_color=ON_ACCENT, command=self._on_start)
         self.btn_start.pack(side="left")
         self.btn_stop = ctk.CTkButton(
-            frm_run, text="⏹ 停止并输出", width=128, height=42, corner_radius=9,
+            frm_run, text=tr("⏹ 停止并输出"),
+            width=128, height=42, corner_radius=9,
             fg_color="transparent", border_width=1, border_color=RED,
             text_color=RED, hover_color="#2a1416", state="disabled",
             command=self._on_stop)
@@ -1114,13 +1339,13 @@ class App(ctk.CTk):
         self.bar.set(0)
         self.bar.pack(side="left", fill="x", expand=True, padx=(18, 0))
         self.lbl_progress = ctk.CTkLabel(
-            frm_run, text="0% · 待开始", width=300, anchor="w",
+            frm_run, text="0% · " + tr("待开始"), width=300, anchor="w",
             font=self.f_mono_sm, text_color=GRAY)
         self.lbl_progress.pack(side="left", padx=(10, 0))
 
         # ---- 高级参数（独立窗口，不挤占结果区） ----
         self.btn_adv = ctk.CTkButton(
-            m, text="⚙  高级参数 // ADVANCED", width=190, height=26, corner_radius=6,
+            m, text=tr("⚙  高级参数 // ADVANCED"), width=190, height=26, corner_radius=6,
             fg_color="transparent", hover_color=CARD_HI,
             font=self.f_mono_sm, text_color=GRAY, anchor="w", command=self._open_adv)
         self.btn_adv.pack(anchor="w", pady=(5, 0))
@@ -1131,11 +1356,11 @@ class App(ctk.CTk):
         for c in range(3):
             frm_cards.grid_columnconfigure(c, weight=1)
         self.card_confirmed, self.frame_confirmed = self._card(
-            frm_cards, 0, "确认资产", GREEN, "A ≥ 1 或 B ≥ 2 · 点击筛选")
+            frm_cards, 0, tr("确认资产"), GREEN, tr("A ≥ 1 或 B ≥ 2 · 点击筛选"))
         self.card_suspect, self.frame_suspect = self._card(
-            frm_cards, 1, "疑似资产", ORANGE, "B = 1 或 C ≥ 1 · 点击筛选")
+            frm_cards, 1, tr("疑似资产"), ORANGE, tr("B = 1 或 C ≥ 1 · 点击筛选"))
         self.card_rejected, self.frame_rejected = self._card(
-            frm_cards, 2, "剔除（存疑）", GRAY, "无关联证据 · 点击筛选")
+            frm_cards, 2, tr("剔除（存疑）"), GRAY, tr("无关联证据 · 点击筛选"))
         self._card_frames = {
             "确认": (self.frame_confirmed, GREEN),
             "疑似": (self.frame_suspect, ORANGE),
@@ -1153,10 +1378,10 @@ class App(ctk.CTk):
             segmented_button_selected_color=ACCENT,
             segmented_button_selected_hover_color=ACCENT_HOVER)
         self.tabview.pack(fill="both", expand=True, pady=(4, 0))
-        tab_assets = self.tabview.add("资产列表")
-        tab_apps = self.tabview.add("APP 应用")
-        tab_log = self.tabview.add("运行日志")
-        tab_cruise = self.tabview.add("定时巡航")
+        tab_assets = self.tabview.add(tr("资产列表"))
+        tab_apps = self.tabview.add(tr("APP 应用"))
+        tab_log = self.tabview.add(tr("运行日志"))
+        tab_cruise = self.tabview.add(tr("定时巡航"))
 
         import tkinter.ttk as ttk
         self.lbl_filter = ctk.CTkLabel(
@@ -1206,7 +1431,7 @@ class App(ctk.CTk):
             placeholder_text=tr("搜索主机 / IP / 标题…"), font=self.f_mono_sm)
         ent_search.pack(side="left", padx=(12, 0))
         ent_search.bind("<KeyRelease>", lambda e: self._render_assets())
-        self.lbl_sel = ctk.CTkLabel(frm_sel, text="已选 0", width=70,
+        self.lbl_sel = ctk.CTkLabel(frm_sel, text=tr("已选 0"), width=70,
                                     anchor="e", font=self.f_mono_sm,
                                     text_color=GRAY)
         self.lbl_sel.pack(side="right")
@@ -1256,13 +1481,13 @@ class App(ctk.CTk):
         self.txt_log.configure(state="disabled")
         self._apply_log_palette("dark")
         self._build_cruise_tab(tab_cruise)
-        self.tabview.set("运行日志")
+        self.tabview.set(tr("运行日志"))
 
         # ---- 底部操作（先 pack 到底部，保证标签页不会把它挤掉） ----
         frm_done = ctk.CTkFrame(m, fg_color="transparent")
         frm_done.pack(side="bottom", fill="x", pady=(8, 0), before=self.tabview)
         self.btn_report = ctk.CTkButton(
-            frm_done, text="⬇  生成报告…", width=150, height=38, corner_radius=8,
+            frm_done, text=tr("⬇  生成报告…"), width=150, height=38, corner_radius=8,
             fg_color=ACCENT, hover_color=ACCENT_HOVER,
             text_color=ON_ACCENT,
             text_color_disabled="#0b3b45",
@@ -1270,19 +1495,19 @@ class App(ctk.CTk):
             state="disabled", command=self._open_report_dialog)
         self.btn_report.pack(side="left")
         self.btn_open_out = ctk.CTkButton(
-            frm_done, text="📁 打开输出文件夹", width=150, height=38, corner_radius=8,
+            frm_done, text=tr("📁 打开输出文件夹"), width=150, height=38, corner_radius=8,
             fg_color="transparent", border_width=1, border_color=STROKE,
             text_color=TEXT, hover_color=CARD_HI, state="disabled",
             command=self._open_out)
         self.btn_open_out.pack(side="left", padx=8)
         self.btn_open_html = ctk.CTkButton(
-            frm_done, text="🌐 查看网页报告", width=140, height=38, corner_radius=8,
+            frm_done, text=tr("🌐 查看网页报告"), width=140, height=38, corner_radius=8,
             fg_color="transparent", border_width=1, border_color=STROKE,
             text_color=TEXT, hover_color=CARD_HI, state="disabled",
             command=self._open_html)
         self.btn_open_html.pack(side="left")
         self.btn_open_report = ctk.CTkButton(
-            frm_done, text="📄 查看MD报告", width=130, height=38, corner_radius=8,
+            frm_done, text=tr("📄 查看MD报告"), width=130, height=38, corner_radius=8,
             fg_color="transparent", border_width=1, border_color=STROKE,
             text_color=TEXT, hover_color=CARD_HI, state="disabled",
             command=self._open_report)
@@ -1316,165 +1541,165 @@ class App(ctk.CTk):
         win.protocol("WM_DELETE_WINDOW", win.withdraw)
         self.adv_win = win
 
-        ctk.CTkLabel(win, text="// ADVANCED  ·  高级参数（修改后立即生效）",
+        ctk.CTkLabel(win, text=tr("// ADVANCED  ·  高级参数（修改后立即生效）"),
                      font=self.f_mono_sm, text_color=ACCENT
                      ).pack(anchor="w", padx=20, pady=(14, 0))
 
         f = ctk.CTkFrame(win, corner_radius=10, fg_color=CARD,
                          border_width=1, border_color=STROKE)
         f.pack(fill="both", expand=True, padx=16, pady=10)
-        ctk.CTkLabel(f, text="并发线程").grid(row=0, column=0, sticky="e", padx=(14, 4), pady=6)
+        ctk.CTkLabel(f, text=tr("并发线程")).grid(row=0, column=0, sticky="e", padx=(14, 4), pady=6)
         self.cmb_threads = ctk.CTkComboBox(f, values=["10", "20", "50", "100"],
                                            width=90)
         self.cmb_threads.set("20")
         self.cmb_threads.grid(row=0, column=1, sticky="w")
-        ctk.CTkLabel(f, text="平台翻页").grid(row=0, column=2, sticky="e", padx=(16, 4))
+        ctk.CTkLabel(f, text=tr("平台翻页")).grid(row=0, column=2, sticky="e", padx=(16, 4))
         self.cmb_pages = ctk.CTkComboBox(f, values=["1", "2", "3", "5"], width=90)
         self.cmb_pages.set("1")
         self.cmb_pages.grid(row=0, column=3, sticky="w")
         self.var_debug = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text="打印平台查询语句（排障）", variable=self.var_debug,
+        ctk.CTkSwitch(f, text=tr("打印平台查询语句（排障）"), variable=self.var_debug,
                       progress_color=ACCENT
                       ).grid(row=0, column=4, sticky="w", padx=16)
 
-        ctk.CTkLabel(f, text="常用端口前N").grid(row=1, column=0, sticky="e", padx=(14, 4), pady=6)
+        ctk.CTkLabel(f, text=tr("常用端口前N")).grid(row=1, column=0, sticky="e", padx=(14, 4), pady=6)
         self.cmb_top = ctk.CTkComboBox(
             f, values=["0", "50", "100", "200", "1000", "10000"], width=90)
         self.cmb_top.set("0")
         self.cmb_top.grid(row=1, column=1, sticky="w")
-        ctk.CTkLabel(f, text="自定义端口").grid(row=1, column=2, sticky="e", padx=(16, 4))
+        ctk.CTkLabel(f, text=tr("自定义端口")).grid(row=1, column=2, sticky="e", padx=(16, 4))
         self.var_ports = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_ports, width=150,
                      placeholder_text="80,443,8000-8100").grid(row=1, column=3, sticky="w")
         self.var_fullports = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text="全端口(慢)", variable=self.var_fullports,
+        ctk.CTkSwitch(f, text=tr("全端口(慢)"), variable=self.var_fullports,
                       progress_color=ACCENT
                       ).grid(row=1, column=4, sticky="w", padx=16)
         self.var_cscan = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text="C段扩展(仅主动)", variable=self.var_cscan,
+        ctk.CTkSwitch(f, text=tr("C段扩展(仅主动)"), variable=self.var_cscan,
                       progress_color=ACCENT
                       ).grid(row=1, column=5, sticky="w", padx=(8, 14))
 
-        ctk.CTkLabel(f, text="输出目录").grid(row=2, column=0, sticky="e", padx=(14, 4), pady=6)
+        ctk.CTkLabel(f, text=tr("输出目录")).grid(row=2, column=0, sticky="e", padx=(14, 4), pady=6)
         self.var_out = ctk.StringVar(value="cybercensus_out")
         ctk.CTkEntry(f, textvariable=self.var_out).grid(row=2, column=1, columnspan=3,
                                                         sticky="we", padx=(0, 4))
-        ctk.CTkButton(f, text="浏览…", width=70, command=self._browse_out
+        ctk.CTkButton(f, text=tr("浏览…"), width=70, command=self._browse_out
                       ).grid(row=2, column=4, sticky="w")
 
         self.var_sensitive = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(f, text="敏感路径探测(.git/.env等，主动模式必查)",
+        ctk.CTkSwitch(f, text=tr("敏感路径探测(.git/.env等，主动模式必查)"),
                       variable=self.var_sensitive, progress_color=ACCENT
                       ).grid(row=3, column=0, columnspan=3, sticky="w", padx=(14, 0), pady=2)
 
         self.var_ext = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(f, text="调用增强引擎(subfinder/httpx/wafw00f/nuclei，本机安装)",
+        ctk.CTkSwitch(f, text=tr("调用增强引擎(subfinder/httpx/wafw00f/nuclei，本机安装)"),
                       variable=self.var_ext, progress_color=ACCENT
                       ).grid(row=3, column=3, columnspan=3, sticky="w", padx=(14, 0), pady=2)
 
-        ctk.CTkLabel(f, text="告警Webhook").grid(row=4, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("告警Webhook")).grid(row=4, column=0, sticky="e",
                                                  padx=(14, 4), pady=6)
         self.var_webhook = ctk.StringVar(value="")
-        ctk.CTkEntry(f, textvariable=self.var_webhook, placeholder_text="钉钉/企业微信/飞书机器人 URL（可选）"
+        ctk.CTkEntry(f, textvariable=self.var_webhook, placeholder_text=tr("钉钉/企业微信/飞书机器人 URL（可选）")
                      ).grid(row=4, column=1, columnspan=4, sticky="we", padx=(0, 14))
 
-        ctk.CTkLabel(f, text="APP/小程序包").grid(row=5, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("APP/小程序包")).grid(row=5, column=0, sticky="e",
                                                  padx=(14, 4), pady=6)
         self.var_packages = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_packages,
-                     placeholder_text="APK / .wxapkg 文件或目录，多个用 ; 分隔（本地静态扫描）"
+                     placeholder_text=tr("APK / .wxapkg 文件或目录，多个用 ; 分隔（本地静态扫描）")
                      ).grid(row=5, column=1, columnspan=3, sticky="we", padx=(0, 4))
-        ctk.CTkButton(f, text="文件…", width=64, command=self._pick_packages
+        ctk.CTkButton(f, text=tr("文件…"), width=64, command=self._pick_packages
                       ).grid(row=5, column=4, sticky="w")
-        ctk.CTkButton(f, text="目录…", width=64, command=self._pick_package_dir
+        ctk.CTkButton(f, text=tr("目录…"), width=64, command=self._pick_package_dir
                       ).grid(row=5, column=5, sticky="w", padx=(6, 14))
 
-        ctk.CTkLabel(f, text="理解结果JSON").grid(row=6, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("理解结果JSON")).grid(row=6, column=0, sticky="e",
                                                   padx=(14, 4), pady=6)
         self.var_intel = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_intel,
-                     placeholder_text="外部模型/子 agent 产出的 intel.json（别名/查询词/候选域）"
+                     placeholder_text=tr("外部模型/子 agent 产出的 intel.json（别名/查询词/候选域）")
                      ).grid(row=6, column=1, columnspan=4, sticky="we", padx=(0, 4))
-        ctk.CTkButton(f, text="文件…", width=64, command=self._pick_intel
+        ctk.CTkButton(f, text=tr("文件…"), width=64, command=self._pick_intel
                       ).grid(row=6, column=5, sticky="w", padx=(6, 14))
 
         self.var_fast = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text="极速模式：跳过慢速阶段、缩短超时、提高并发（覆盖会下降）",
+        ctk.CTkSwitch(f, text=tr("极速模式：跳过慢速阶段、缩短超时、提高并发（覆盖会下降）"),
                       variable=self.var_fast, progress_color=ORANGE
                       ).grid(row=7, column=0, columnspan=6, sticky="w",
                              padx=(14, 0), pady=(8, 4))
 
         self.var_paths = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(f, text="采集路径线索：robots.txt / sitemap.xml / 前端 JS API（主动 GET）",
+        ctk.CTkSwitch(f, text=tr("采集路径线索：robots.txt / sitemap.xml / 前端 JS API（主动 GET）"),
                       variable=self.var_paths, progress_color=ACCENT
                       ).grid(row=8, column=0, columnspan=6, sticky="w",
                              padx=(14, 0), pady=(0, 4))
 
         self.var_pkw = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text="平台关键词检索：title/body 搜短名（如“双流移动”，仅疑似线索）",
+        ctk.CTkSwitch(f, text=tr("平台关键词检索：title/body 搜短名（如“双流移动”，仅疑似线索）"),
                       variable=self.var_pkw, progress_color=ORANGE
                       ).grid(row=9, column=0, columnspan=6, sticky="w",
                              padx=(14, 0), pady=(0, 6))
 
-        ctk.CTkLabel(f, text="目标 ASN").grid(row=10, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("目标 ASN")).grid(row=10, column=0, sticky="e",
                                               padx=(14, 4), pady=4)
         self.var_asn = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_asn,
-                     placeholder_text="AS12345（可多个，逗号分隔）；只列宣告网段作线索"
+                     placeholder_text=tr("AS12345（可多个，逗号分隔）；只列宣告网段作线索")
                      ).grid(row=10, column=1, columnspan=3, sticky="we", padx=(0, 6))
         self.var_scan_asn = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text="扫描这些网段（授权！上限 4096 IP）",
+        ctk.CTkSwitch(f, text=tr("扫描这些网段（授权！上限 4096 IP）"),
                       variable=self.var_scan_asn, progress_color=RED
                       ).grid(row=10, column=4, columnspan=2, sticky="w", padx=(0, 10))
 
-        ctk.CTkLabel(f, text="持续监控").grid(row=11, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("持续监控")).grid(row=11, column=0, sticky="e",
                                               padx=(14, 4), pady=(4, 10))
         self.var_watch = ctk.StringVar(value="0")
         ctk.CTkEntry(f, textvariable=self.var_watch, width=80,
                      placeholder_text="0").grid(row=11, column=1, sticky="w")
-        ctk.CTkLabel(f, text="分钟；0=关闭。每轮扫描结束自动重扫并对比基线（Ctrl+C/关闭窗口停止）",
+        ctk.CTkLabel(f, text=tr("分钟；0=关闭。每轮扫描结束自动重扫并对比基线（Ctrl+C/关闭窗口停止）"),
                      font=self.f_mono_sm, text_color=GRAY
                      ).grid(row=11, column=2, columnspan=4, sticky="w", padx=(0, 10))
 
-        ctk.CTkLabel(f, text="资产范围文件").grid(row=12, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("资产范围文件")).grid(row=12, column=0, sticky="e",
                                                   padx=(14, 4), pady=6)
         self.var_scope_file = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_scope_file,
-                     placeholder_text="每行一个 URL/域名/IP，结果标注为 范围内/相似/无关"
+                     placeholder_text=tr("每行一个 URL/域名/IP，结果标注为 范围内/相似/无关")
                      ).grid(row=12, column=1, columnspan=4, sticky="we", padx=(0, 4))
-        ctk.CTkButton(f, text="文件…", width=64, command=self._pick_scope_file
+        ctk.CTkButton(f, text=tr("文件…"), width=64, command=self._pick_scope_file
                       ).grid(row=12, column=5, sticky="w", padx=(6, 14))
 
         self.var_only_scope = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text="只看范围内/相似资产（过滤无关项）",
+        ctk.CTkSwitch(f, text=tr("只看范围内/相似资产（过滤无关项）"),
                       variable=self.var_only_scope, progress_color=ACCENT
                       ).grid(row=13, column=0, columnspan=6, sticky="w",
                              padx=(14, 0), pady=(0, 6))
 
-        ctk.CTkLabel(f, text="报告保留").grid(row=14, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("报告保留")).grid(row=14, column=0, sticky="e",
                                               padx=(14, 4), pady=(0, 6))
         self.var_keep = ctk.StringVar(value="0")
         ctk.CTkEntry(f, textvariable=self.var_keep, width=80,
                      placeholder_text="0").grid(row=14, column=1, sticky="w")
-        ctk.CTkLabel(f, text="轮；0=不清理。长期巡航建议 20~50，只删旧报告不动基线",
+        ctk.CTkLabel(f, text=tr("轮；0=不清理。长期巡航建议 20~50，只删旧报告不动基线"),
                      font=self.f_mono_sm, text_color=GRAY
                      ).grid(row=14, column=2, columnspan=4, sticky="w", padx=(0, 10))
 
-        ctk.CTkLabel(f, text="端口字典").grid(row=15, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("端口字典")).grid(row=15, column=0, sticky="e",
                                               padx=(14, 4), pady=(0, 6))
         self.var_ports_file = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_ports_file,
-                     placeholder_text="端口字典文件：每行/逗号分隔，支持 8000-8100 与 # 注释"
+                     placeholder_text=tr("端口字典文件：每行/逗号分隔，支持 8000-8100 与 # 注释")
                      ).grid(row=15, column=1, columnspan=4, sticky="we", padx=(0, 4))
-        ctk.CTkButton(f, text="文件…", width=64, command=self._pick_ports_file
+        ctk.CTkButton(f, text=tr("文件…"), width=64, command=self._pick_ports_file
                       ).grid(row=15, column=5, sticky="w", padx=(6, 14))
 
-        ctk.CTkLabel(win, text="提示：平台翻页越多越慢、越费配额；全端口扫描建议仅在授权窗口期使用。",
+        ctk.CTkLabel(win, text=tr("提示：平台翻页越多越慢、越费配额；全端口扫描建议仅在授权窗口期使用。"),
                      font=self.f_mono_sm, text_color=GRAY
                      ).pack(anchor="w", padx=22, pady=(2, 0))
         frm = ctk.CTkFrame(win, fg_color="transparent")
         frm.pack(fill="x", padx=20, pady=(6, 12))
-        ctk.CTkButton(frm, text="完成", width=110, height=32, corner_radius=8,
+        ctk.CTkButton(frm, text=tr("完成"), width=110, height=32, corner_radius=8,
                       fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
                       font=ctk.CTkFont(size=13, weight="bold"),
                       command=win.withdraw).pack(side="right")
@@ -1509,11 +1734,11 @@ class App(ctk.CTk):
         caps = dict(MODE_CAPS.get(name, ()))
         for key, lbl in self.cap_labels.items():
             on = caps.get(key, False)
-            lbl.configure(text=("● " if on else "○ ") + key,
+            lbl.configure(text=("● " if on else "○ ") + tr(key),
                           text_color=color if on else "#3d5064")
-        self.lbl_matrix_note.configure(text="//  " + MODE_HINTS.get(name, ""),
+        self.lbl_matrix_note.configure(text="//  " + tr(MODE_HINTS.get(name, "")),
                                        text_color=GRAY)
-        self.btn_start.configure(text="▶  开始测绘 · %s" % name,
+        self.btn_start.configure(text="▶  " + tr("开始测绘") + " · " + tr(name),
                                  fg_color=color, hover_color=hover)
         self.btn_report.configure(fg_color=color, hover_color=hover)
         self.bar.configure(progress_color=color)
@@ -1530,26 +1755,26 @@ class App(ctk.CTk):
         import tkinter.ttk as ttk
         top = ctk.CTkFrame(tab, fg_color="transparent")
         top.pack(fill="x", pady=(4, 4))
-        ctk.CTkLabel(top, text="任务文件").pack(side="left", padx=(0, 6))
+        ctk.CTkLabel(top, text=tr("任务文件")).pack(side="left", padx=(0, 6))
         self.var_cruise_file = ctk.StringVar(
             value=os.path.join(BASE_DIR, "tasks.json"))
         ctk.CTkEntry(top, textvariable=self.var_cruise_file, width=330
                      ).pack(side="left")
-        ctk.CTkButton(top, text="浏览…", width=62, command=self._cruise_pick
+        ctk.CTkButton(top, text=tr("浏览…"), width=62, command=self._cruise_pick
                       ).pack(side="left", padx=6)
-        ctk.CTkButton(top, text="刷新", width=56, command=self._cruise_reload
+        ctk.CTkButton(top, text=tr("刷新"), width=56, command=self._cruise_reload
                       ).pack(side="left")
-        ctk.CTkButton(top, text="+ 当前目标", width=96,
+        ctk.CTkButton(top, text=tr("+ 当前目标"), width=96,
                       command=self._cruise_add_current).pack(side="left", padx=6)
         self.btn_cruise_stop = ctk.CTkButton(
-            top, text="■ 停止", width=70, state="disabled",
+            top, text=tr("■ 停止"), width=70, state="disabled",
             command=self._cruise_stop)
         self.btn_cruise_stop.pack(side="right")
         self.btn_cruise_start = ctk.CTkButton(
-            top, text="▶ 启动后台巡航", width=124, fg_color=ACCENT,
+            top, text=tr("▶ 启动后台巡航"), width=124, fg_color=ACCENT,
             text_color=ON_ACCENT, command=self._cruise_start)
         self.btn_cruise_start.pack(side="right", padx=6)
-        ctk.CTkButton(top, text="立即执行一次", width=100,
+        ctk.CTkButton(top, text=tr("立即执行一次"), width=100,
                       command=self._cruise_once).pack(side="right", padx=6)
 
         self.lbl_cruise = ctk.CTkLabel(tab, text="", font=self.f_mono_sm,
@@ -1588,12 +1813,12 @@ class App(ctk.CTk):
         self.tree_cruise.delete(*self.tree_cruise.get_children())
         p = self._cruise_path()
         if not os.path.isfile(p):
-            self.lbl_cruise.configure(text="任务文件不存在：%s" % p, text_color=ORANGE)
+            self.lbl_cruise.configure(text=tr("任务文件不存在：%s") % p, text_color=ORANGE)
             return
         try:
             tasks = cybercensus.load_task_file(p)
         except Exception as e:
-            self.lbl_cruise.configure(text="任务文件解析失败：%s" % str(e)[:100],
+            self.lbl_cruise.configure(text=tr("任务文件解析失败：%s") % str(e)[:100],
                                       text_color=RED)
             return
         try:
@@ -1624,7 +1849,7 @@ class App(ctk.CTk):
                 time.strftime("%Y-%m-%d %H:%M", time.localtime(last)) if last else "从未",
                 nxt, status))
         self.lbl_cruise.configure(
-            text="共 %d 个任务；状态文件：%s.state.json" % (len(tasks), p),
+            text=tr("共 %d 个任务；状态文件：%s.state.json") % (len(tasks), p),
             text_color=GRAY)
 
     def _cruise_add_current(self):
@@ -1702,7 +1927,7 @@ class App(ctk.CTk):
             messagebox.showerror("保存失败", str(e))
             return
         self._cruise_reload()
-        self.tabview.set("定时巡航")
+        self.tabview.set(tr("定时巡航"))
         self._append_log("已加入定时巡航：%s（%s）" % (name, every), "+")
 
     def _cruise_cmd(self, once=False):
@@ -1737,7 +1962,7 @@ class App(ctk.CTk):
         self.btn_cruise_start.configure(state="disabled")
         self.btn_cruise_stop.configure(state="normal")
         self.lbl_cruise.configure(
-            text="后台巡航运行中（PID %s），日志：cybercensus_cruise.log"
+            text=tr("后台巡航运行中（PID %s），日志：cybercensus_cruise.log")
                  % proc.pid, text_color=GREEN)
         self._cruise_reload()
 
@@ -1750,13 +1975,13 @@ class App(ctk.CTk):
         self._cruise_proc = None
         self.btn_cruise_start.configure(state="normal")
         self.btn_cruise_stop.configure(state="disabled")
-        self.lbl_cruise.configure(text="后台巡航已停止", text_color=GRAY)
+        self.lbl_cruise.configure(text=tr("后台巡航已停止"), text_color=GRAY)
 
     def _cruise_once(self):
         proc = self._cruise_spawn(once=True)
         if proc:
             self.lbl_cruise.configure(
-                text="正在执行本轮到期任务（PID %s）…" % proc.pid,
+                text=tr("正在执行本轮到期任务（PID %s）…") % proc.pid,
                 text_color=ACCENT)
 
     def _cruise_poll(self):
@@ -1766,7 +1991,7 @@ class App(ctk.CTk):
             self.btn_cruise_start.configure(state="normal")
             self.btn_cruise_stop.configure(state="disabled")
             self.lbl_cruise.configure(
-                text="后台巡航已退出（rc=%s）" % rc, text_color=GRAY)
+                text=tr("后台巡航已退出（rc=%s）") % rc, text_color=GRAY)
             self._cruise_reload()
         self.after(3000, self._cruise_poll)
 
@@ -1819,7 +2044,7 @@ class App(ctk.CTk):
             widget.configure(cursor="hand2")
         except Exception:
             pass
-        widget.bind("<Button-1>", lambda e, k=kind: self._toggle_filter(k))
+        widget.bind("<Button-1>", lambda *a, k=kind: self._toggle_filter(k))
         for child in widget.winfo_children():
             self._bind_card(child, kind)
 
@@ -1828,7 +2053,7 @@ class App(ctk.CTk):
         if not self._last_engine:
             return
         self._asset_filter = None if self._asset_filter == kind else kind
-        self.tabview.set("资产列表")
+        self.tabview.set(tr("资产列表"))
         self._apply_card_styles()
         self._render_assets()
 
@@ -1856,11 +2081,11 @@ class App(ctk.CTk):
         if self._asset_filter:
             shown = counts.get(self._asset_filter, 0)
             self.lbl_filter.configure(
-                text="仅显示：%s（%d / 共 %d）· 再次点击卡片恢复全部"
+                text=tr("仅显示：%s（%d / 共 %d）· 再次点击卡片恢复全部")
                      % (self._asset_filter, shown, total), text_color=ACCENT)
         else:
             self.lbl_filter.configure(
-                text="显示全部 %d 个资产 · 点击卡片筛选；再次点击取消 · 双击资产行可人工复核"
+                text=tr("显示全部 %d 个资产 · 点击卡片筛选；再次点击取消 · 双击资产行可人工复核")
                      % total, text_color=GRAY)
         return counts
 
@@ -1952,12 +2177,12 @@ class App(ctk.CTk):
                 if self._sel_key(a) in self._checked)
         try:
             self.lbl_sel.configure(
-                text="已选 %d" % n, text_color=ACCENT if n else GRAY)
+                text=tr("已选 %d") % n, text_color=ACCENT if n else GRAY)
             vis = self._visible_assets()
             all_on = bool(vis) and all(self._sel_key(a) in self._checked
                                        for a in vis)
             self.btn_select_all.configure(
-                text="☑ 取消全选" if all_on else "☐ 全选")
+                text=tr("☑ 取消全选") if all_on else tr("☐ 全选"))
         except Exception:
             pass
 
@@ -2220,18 +2445,18 @@ class App(ctk.CTk):
             self._render_assets()
             refresh()
 
-        ctk.CTkLabel(row, text="人工改判：", font=self.f_mono_sm,
+        ctk.CTkLabel(row, text=tr("人工改判："), font=self.f_mono_sm,
                      text_color=GRAY).pack(side="left")
-        for label, val, color in (("确认", "确认", GREEN),
-                                  ("疑似", "疑似", ORANGE),
-                                  ("存疑/剔除", "存疑", GRAY)):
+        for label, val, color in ((tr("确认"), "确认", GREEN),
+                                  (tr("疑似"), "疑似", ORANGE),
+                                  (tr("存疑/剔除"), "存疑", GRAY)):
             ctk.CTkButton(row, text=label, width=96, height=30, corner_radius=7,
                           fg_color="transparent", border_width=1,
                           border_color=color, text_color=color,
                           hover_color=CARD_HI,
                           command=lambda v=val: mark(v)
                           ).pack(side="left", padx=(6, 0))
-        ctk.CTkButton(row, text="关闭", width=80, height=30, corner_radius=7,
+        ctk.CTkButton(row, text=tr("关闭"), width=80, height=30, corner_radius=7,
                       fg_color="transparent", border_width=1, border_color=STROKE,
                       text_color=GRAY, hover_color=CARD_HI,
                       command=win.destroy).pack(side="right")
@@ -2256,7 +2481,7 @@ class App(ctk.CTk):
     def _preview_target(self):
         text = self.ent_target.get()
         if not text.strip():
-            self.lbl_preview.configure(text="AUTO-DETECT · 自动识别输入类型…",
+            self.lbl_preview.configure(text=tr("AUTO-DETECT · 自动识别输入类型…"),
                                        text_color=GRAY)
             return
         names, domains, ips, errors = parse_targets(text)
@@ -2265,12 +2490,12 @@ class App(ctk.CTk):
             return
         parts = []
         if names:
-            parts.append("名称×%d" % len(names))
+            parts.append(tr("名称×%d") % len(names))
         if domains:
-            parts.append("域名×%d" % len(domains))
+            parts.append(tr("域名×%d") % len(domains))
         if ips:
-            parts.append("IP×%d" % len(ips))
-        self.lbl_preview.configure(text="识别：" + "、".join(parts), text_color=GREEN)
+            parts.append(tr("IP×%d") % len(ips))
+        self.lbl_preview.configure(text=tr("识别：") + "、".join(parts), text_color=GREEN)
 
     # ---- 平台可用性 ----
     def _refresh_platforms(self):
@@ -2279,10 +2504,10 @@ class App(ctk.CTk):
         for name, label in PLATFORM_LABELS:
             sw = self.sw_platforms[name]
             if name in enabled:
-                sw.configure(text=label, state="normal")
+                sw.configure(text=tr(label), state="normal")
                 self.var_platforms[name].set(True)
             else:
-                sw.configure(text=label + "（未配Key）", state="disabled")
+                sw.configure(text=tr(label) + tr("（未配Key）"), state="disabled")
                 self.var_platforms[name].set(False)
 
     # ---- 输出目录浏览 ----
@@ -2340,16 +2565,16 @@ class App(ctk.CTk):
         if os.path.isfile(TERMS_ACCEPTED):
             return
         win = ctk.CTkToplevel(self)
-        win.title("使用条款确认 · CyberCensus")
+        win.title(tr("使用条款确认 · CyberCensus"))
         win.geometry("640x520")
         win.configure(fg_color=BG)
         win.transient(self)
         win.protocol("WM_DELETE_WINDOW", self.destroy)
         win.after(300, lambda: win.grab_set())
 
-        ctk.CTkLabel(win, text="// 使用前请确认", font=self.f_mono,
+        ctk.CTkLabel(win, text=tr("// 使用前请确认"), font=self.f_mono,
                      text_color=ACCENT, anchor="w").pack(fill="x", padx=20, pady=(16, 4))
-        ctk.CTkLabel(win, text="CyberCensus 仅限自有资产或已获明确书面授权的目标使用",
+        ctk.CTkLabel(win, text=tr("CyberCensus 仅限自有资产或已获明确书面授权的目标使用"),
                      font=ctk.CTkFont(size=15, weight="bold"),
                      text_color=TEXT, anchor="w").pack(fill="x", padx=20)
 
@@ -2371,22 +2596,22 @@ class App(ctk.CTk):
         txt.configure(state="disabled")
 
         var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(win, text="我已阅读并同意 TERMS.md，且仅对自有或已获书面授权的目标使用",
+        ctk.CTkCheckBox(win, text=tr("我已阅读并同意 TERMS.md，且仅对自有或已获书面授权的目标使用"),
                         variable=var, font=self.f_body,
                         fg_color=ACCENT, hover_color=ACCENT_HOVER
                         ).pack(anchor="w", padx=22, pady=(0, 8))
 
         row = ctk.CTkFrame(win, fg_color="transparent")
         row.pack(fill="x", padx=20, pady=(0, 16))
-        ctk.CTkButton(row, text="阅读完整条款", width=120,
+        ctk.CTkButton(row, text=tr("阅读完整条款"), width=120,
                       fg_color="transparent", border_width=1, border_color=STROKE,
                       text_color=TEXT, hover_color=CARD_HI,
                       command=self._open_terms).pack(side="left")
-        ctk.CTkButton(row, text="退出", width=80,
+        ctk.CTkButton(row, text=tr("退出"), width=80,
                       fg_color="transparent", border_width=1, border_color=STROKE,
                       text_color=GRAY, hover_color=CARD_HI,
                       command=self.destroy).pack(side="right")
-        btn = ctk.CTkButton(row, text="同意并继续", width=120,
+        btn = ctk.CTkButton(row, text=tr("同意并继续"), width=120,
                             fg_color=ACCENT, text_color=ON_ACCENT,
                             hover_color=ACCENT_HOVER, state="disabled",
                             command=lambda: self._accept_terms(win))
@@ -2417,15 +2642,15 @@ class App(ctk.CTk):
         win.after(250, lambda: win.grab_set())
         ctk.CTkLabel(win, text="CyberCensus", font=self.f_brand,
                      text_color=TEXT).pack(anchor="w", padx=24, pady=(20, 0))
-        ctk.CTkLabel(win, text="互联网暴露面测绘工具 · v%s"
+        ctk.CTkLabel(win, text=tr("互联网暴露面测绘工具 · v%s")
                      % cybercensus.__version__, font=self.f_body,
                      text_color=ACCENT).pack(anchor="w", padx=24, pady=(0, 10))
         for line in (
-                "许可证：Apache-2.0",
-                "仅限自有资产或已获明确书面授权的目标使用。",
-                "默认被动优先；主动扫描会真实访问目标，请先确认授权。",
+                tr("许可证：Apache-2.0"),
+                tr("仅限自有资产或已获明确书面授权的目标使用。"),
+                tr("默认被动优先；主动扫描会真实访问目标，请先确认授权。"),
                 "项目：https://github.com/Zerdon-me/CyberCensus",
-                "条款：TERMS.md（使用条款与免责声明）"):
+                tr("条款：TERMS.md（使用条款与免责声明）")):
             ctk.CTkLabel(win, text=line, font=self.f_mono_sm,
                          text_color=GRAY, wraplength=500, justify="left",
                          anchor="w").pack(fill="x", padx=24, pady=2)
@@ -2435,7 +2660,7 @@ class App(ctk.CTk):
             rows = PIVOT_REGISTRY.describe()
         except Exception:
             rows = []
-        ctk.CTkLabel(win, text="关联源", font=self.f_body, text_color=TEXT,
+        ctk.CTkLabel(win, text=tr("关联源"), font=self.f_body, text_color=TEXT,
                      anchor="w").pack(fill="x", padx=24, pady=(10, 2))
         for name, label, status in rows[:10]:
             dot = "●" if status == "可用" else "○"
@@ -2445,17 +2670,17 @@ class App(ctk.CTk):
                          anchor="w").pack(fill="x", padx=28, pady=1)
         row = ctk.CTkFrame(win, fg_color="transparent")
         row.pack(fill="x", padx=20, pady=(16, 12))
-        ctk.CTkButton(row, text="打开 TERMS", width=110,
+        ctk.CTkButton(row, text=tr("打开 TERMS"), width=110,
                       fg_color="transparent", border_width=1, border_color=STROKE,
                       text_color=TEXT, hover_color=CARD_HI,
                       command=self._open_terms).pack(side="left")
-        ctk.CTkButton(row, text="打开 GitHub", width=110,
+        ctk.CTkButton(row, text=tr("打开 GitHub"), width=110,
                       fg_color="transparent", border_width=1, border_color=STROKE,
                       text_color=ACCENT, hover_color=CARD_HI,
                       command=lambda: webbrowser.open(
                           "https://github.com/Zerdon-me/CyberCensus")
                       ).pack(side="left", padx=8)
-        ctk.CTkButton(row, text="关闭", width=80,
+        ctk.CTkButton(row, text=tr("关闭"), width=80,
                       fg_color=ACCENT, text_color=ON_ACCENT,
                       hover_color=ACCENT_HOVER,
                       command=win.destroy).pack(side="right")
@@ -2508,7 +2733,7 @@ class App(ctk.CTk):
                 if ent.cget("show"):
                     ent.configure(show=show)
 
-        ctk.CTkSwitch(win, text="显示明文", variable=var_show, command=_toggle_show
+        ctk.CTkSwitch(win, text=tr("显示明文"), variable=var_show, command=_toggle_show
                       ).grid(row=len(fields), column=1, sticky="w")
 
         def _save():
@@ -2526,8 +2751,8 @@ class App(ctk.CTk):
 
         frm = ctk.CTkFrame(win, fg_color="transparent")
         frm.grid(row=len(fields) + 1, column=0, columnspan=2, pady=(10, 4))
-        ctk.CTkButton(frm, text="保存", width=100, command=_save).pack(side="left", padx=8)
-        ctk.CTkButton(frm, text="取消", width=100, fg_color="gray40",
+        ctk.CTkButton(frm, text=tr("保存"), width=100, command=_save).pack(side="left", padx=8)
+        ctk.CTkButton(frm, text=tr("取消"), width=100, fg_color="gray40",
                       command=win.destroy).pack(side="left", padx=8)
 
     # ---- 开始/停止 ----
@@ -2613,7 +2838,7 @@ class App(ctk.CTk):
         self.btn_open_html.configure(state="disabled")
         self._last_md_path = None
         self._last_html_path = None
-        self.tabview.set("运行日志")
+        self.tabview.set(tr("运行日志"))
 
         self._set_running(True)
         self._stop_flag.clear()
@@ -2627,7 +2852,7 @@ class App(ctk.CTk):
         self._eta_samples = []
         self._last_prog_time = self._scan_start
         self._prog_stage = ""
-        self.lbl_progress.configure(text="0% · 估算中…", text_color=ACCENT)
+        self.lbl_progress.configure(text=tr("0% · 估算中…"), text_color=ACCENT)
 
         cybercensus.LOG_HOOK = lambda msg, level: self._queue.put(("log", msg, level))
         cybercensus.PROGRESS_HOOK = (
@@ -2677,7 +2902,7 @@ class App(ctk.CTk):
     def _set_running(self, running):
         self.btn_start.configure(state="disabled" if running else "normal")
         self.btn_stop.configure(state="normal" if running else "disabled",
-                                text="⏹ 停止并输出")
+                                text=tr("⏹ 停止并输出"))
         if hasattr(self, "btn_update_tools"):
             self.btn_update_tools.configure(state="disabled" if running else "normal")
         if running:
@@ -2726,11 +2951,11 @@ class App(ctk.CTk):
             self._prog_stage = text
         if pct >= 100:
             self.lbl_progress.configure(
-                text="100%% · 用时 %s" % self._fmt_dur(elapsed),
+                text=tr("100%% · 用时 %s") % self._fmt_dur(elapsed),
                 text_color=GREEN)
             return
         if pct <= 0:
-            self.lbl_progress.configure(text="0% · 估算中…", text_color=ACCENT)
+            self.lbl_progress.configure(text=tr("0% · 估算中…"), text_color=ACCENT)
             return
 
         # 记录最近 90 秒的 (时间, 百分比)，用"最近速率"而不是全程平均：
@@ -2755,12 +2980,12 @@ class App(ctk.CTk):
         stage = (self._prog_stage or "")[:18]
         if self._eta is None or elapsed < 8 or pct < 3:
             self.lbl_progress.configure(
-                text="%d%% · %s · 估算中…" % (pct, stage or "准备"),
+                text=tr("%d%% · %s · 估算中…") % (pct, stage or tr("准备")),
                 text_color=ACCENT)
         else:
             self.lbl_progress.configure(
-                text="%d%% · %s · 约剩 %s"
-                     % (pct, stage or "扫描", self._fmt_dur(self._eta)),
+                text=tr("%d%% · %s · 约剩 %s")
+                     % (pct, stage or tr("扫描"), self._fmt_dur(self._eta)),
                 text_color=ACCENT)
 
     def _tick_eta(self):
@@ -2771,7 +2996,7 @@ class App(ctk.CTk):
                     and time.time() - self._last_prog_time > 40):
                 base = self.lbl_progress.cget("text").split(" · 约剩")[0]
                 self.lbl_progress.configure(
-                    text="%s · 当前阶段较慢…" % base, text_color=ORANGE)
+                    text=tr("%s · 当前阶段较慢…") % base, text_color=ORANGE)
             self.after(2000, self._tick_eta)
         except Exception:
             pass
@@ -2781,7 +3006,7 @@ class App(ctk.CTk):
         self.bar.set(1)
         if self._scan_start:
             self.lbl_progress.configure(
-                text="100%% · 用时 %s" % self._fmt_dur(time.time() - self._scan_start),
+                text=tr("100%% · 用时 %s") % self._fmt_dur(time.time() - self._scan_start),
                 text_color=GREEN)
         self._last_engine = eng
         counts = {"确认": 0, "疑似": 0, "存疑": 0}
@@ -2799,7 +3024,7 @@ class App(ctk.CTk):
                 and self.winfo_exists()):
             ms = self._last_watch * 60 * 1000
             self._auto_timer = self.after(ms, self._auto_restart)
-            self.btn_stop.configure(state="normal", text="⏹ 停止监控")
+            self.btn_stop.configure(state="normal", text=tr("⏹ 停止监控"))
             self._append_log("持续监控：%d 分钟后自动进行下一轮（点「停止监控」或关闭窗口可停止）"
                              % self._last_watch, "#")
         extra = []
@@ -2818,9 +3043,9 @@ class App(ctk.CTk):
         if has_results:
             self.btn_report.configure(state="normal")   # 结果就绪，可按需生成报告
             if eng.assets:
-                self.tabview.set("资产列表")
+                self.tabview.set(tr("资产列表"))
             elif getattr(eng, "apps", None):
-                self.tabview.set("APP 应用")
+                self.tabview.set(tr("APP 应用"))
             self._set_status("● 扫描完成", GREEN)
         else:
             self._append_log("未发现任何资产或线索，无需生成报告。", "!")
@@ -2829,7 +3054,7 @@ class App(ctk.CTk):
     def _on_error(self, tb_text):
         self._set_running(False)
         self.bar.set(0)
-        self.lbl_progress.configure(text="0% · 出错", text_color=RED)
+        self.lbl_progress.configure(text=tr("0% · 出错"), text_color=RED)
         self._set_status("● 出错", RED)
         for card in (self.card_confirmed, self.card_suspect, self.card_rejected):
             card.configure(text="0")
@@ -2850,10 +3075,10 @@ class App(ctk.CTk):
         win.resizable(False, False)
         win.after(300, lambda: win.grab_set())
 
-        ctk.CTkLabel(win, text="选择要导出的报告格式",
+        ctk.CTkLabel(win, text=tr("选择要导出的报告格式"),
                      font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w",
                                                                     padx=18, pady=(14, 2))
-        ctk.CTkLabel(win, text="可多选；每个格式的用途见括号说明",
+        ctk.CTkLabel(win, text=tr("可多选；每个格式的用途见括号说明"),
                      font=self.f_mono_sm, text_color=GRAY
                      ).pack(anchor="w", padx=20, pady=(0, 6))
 
@@ -2866,30 +3091,30 @@ class App(ctk.CTk):
         var_json = ctk.BooleanVar(value=False)
 
         opts = [
-            (var_html, "网页报告（HTML）—— 带资产关系图，适合交付、浏览器直接查看/打印"),
-            (var_pdf, "PDF 报告 —— 由 HTML 无头打印生成，适合邮件、存档、打印（需 Edge/Chrome）"),
-            (var_docx, "Word 报告（DOCX）—— 可编辑，适合二次编写、加公司抬头"),
-            (var_txt, "纯文本报告（TXT）—— 适合贴聊天工具、工单系统、邮件正文"),
-            (var_md, "Markdown 报告（MD）—— 纯文本带排版标记，适合 Git/文档系统"),
-            (var_csv, "资产台账（CSV）—— 适合 Excel 管理、筛选、交付客户"),
-            (var_json, "原始数据（JSON）—— 完整结构化数据，适合程序二次处理"),
+            (var_html, tr("网页报告（HTML）—— 带资产关系图，适合交付、浏览器直接查看/打印")),
+            (var_pdf, tr("PDF 报告 —— 由 HTML 无头打印生成，适合邮件、存档、打印（需 Edge/Chrome）")),
+            (var_docx, tr("Word 报告（DOCX）—— 可编辑，适合二次编写、加公司抬头")),
+            (var_txt, tr("纯文本报告（TXT）—— 适合贴聊天工具、工单系统、邮件正文")),
+            (var_md, tr("Markdown 报告（MD）—— 纯文本带排版标记，适合 Git/文档系统")),
+            (var_csv, tr("资产台账（CSV）—— 适合 Excel 管理、筛选、交付客户")),
+            (var_json, tr("原始数据（JSON）—— 完整结构化数据，适合程序二次处理")),
         ]
         for var, label in opts:
             ctk.CTkSwitch(win, text=label, variable=var,
                           font=ctk.CTkFont(size=12)
                           ).pack(anchor="w", padx=22, pady=4)
 
-        ctk.CTkLabel(win, text="提示：PDF 依赖本机 Edge/Chrome；没有浏览器时请选 HTML。",
+        ctk.CTkLabel(win, text=tr("提示：PDF 依赖本机 Edge/Chrome；没有浏览器时请选 HTML。"),
                      font=self.f_mono_sm, text_color=GRAY
                      ).pack(anchor="w", padx=22, pady=(4, 0))
 
         frm_dir = ctk.CTkFrame(win, fg_color="transparent")
         frm_dir.pack(fill="x", padx=18, pady=(10, 4))
-        ctk.CTkLabel(frm_dir, text="保存到").pack(side="left", padx=(0, 6))
+        ctk.CTkLabel(frm_dir, text=tr("保存到")).pack(side="left", padx=(0, 6))
         var_out = ctk.StringVar(value=self.var_out.get().strip() or "cybercensus_out")
         ctk.CTkEntry(frm_dir, textvariable=var_out).pack(side="left", fill="x",
                                                          expand=True, padx=(0, 6))
-        ctk.CTkButton(frm_dir, text="浏览…", width=70,
+        ctk.CTkButton(frm_dir, text=tr("浏览…"), width=70,
                       command=lambda: var_out.set(
                           filedialog.askdirectory(initialdir=BASE_DIR) or var_out.get())
                       ).pack(side="left")
@@ -2906,7 +3131,7 @@ class App(ctk.CTk):
             win.destroy()
             self._generate_report(eng, fmts, var_out.get().strip() or "cybercensus_out")
 
-        ctk.CTkButton(win, text="生成", width=110, command=_generate
+        ctk.CTkButton(win, text=tr("生成"), width=110, command=_generate
                       ).pack(pady=(12, 16))
 
     def _generate_report(self, eng, fmts, outdir):
