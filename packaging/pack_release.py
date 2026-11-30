@@ -172,6 +172,7 @@ def main():
                "--windowed", "--name", "CyberCensus",
                "--icon", os.path.join(ROOT, "docs", "logo.ico"),
                "--add-data", "docs/logo.png;docs",
+               "--add-data", "docs/logo-dark.png;docs",
                "--collect-all", "customtkinter", "--collect-all", "pypinyin",
                "asm_gui.pyw"]
         subprocess.check_call(cmd, cwd=ROOT)
