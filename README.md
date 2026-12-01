@@ -7,7 +7,7 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
-[![Platform](https://img.shields.io/badge/Platform-Windows-0078D4.svg)](#)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D4.svg)](#)
 [![Version](https://img.shields.io/badge/version-0.18.1-22d3ee.svg)](CHANGELOG.md)
 
 <p align="center"><img src="docs/social-preview.png" alt="CyberCensus - Find every exposed asset. Prove every attribution." width="900"></p>
@@ -108,7 +108,7 @@ pyinstaller --onefile --windowed --name CyberCensus --collect-all customtkinter 
 
 ## 图形界面（推荐，双击即用）
 
-不想记命令行参数，直接用界面——**深空黑 + 青色霓虹的科技风**，左侧栏 + 主工作区布局：
+不想记命令行参数，直接用界面——**简约风「晴简 Clear」**（大留白 + 细淡分隔线），左侧栏 + 主工作区布局：
 
 ```
 双击 启动界面.bat      （首次会自动安装界面依赖 customtkinter，之后秒开）
@@ -127,7 +127,9 @@ pyinstaller --onefile --windowed --name CyberCensus --collect-all customtkinter 
 - **定时巡航面板**：表格上方「定时巡航」标签页可载入 tasks.json，查看每个任务的下次运行时间与状态，一键**启动/停止后台巡航**、**立即执行一次**；点「+ 当前目标」会把当前目标、模式、输出目录、范围文件、保留轮数自动写成一条任务，不用手写 JSON
 - **资产范围与保留**：高级参数里可选择范围文件、勾选「只看范围内/相似资产」、设置「报告保留 N 轮」，全部在界面完成
 - **端口预设与字典**：高级参数可选择 top 100 / 1000 / 10000、自定义端口或上传端口字典文件；全端口扫描仍保留
-- **简约风界面「晴简 Clear」**：昼白（默认）/ 夜黑两主题一键切换；**中英双语**（左侧栏切换，重启生效）；默认窗口自适应屏幕并最大化，打开即见全功能；新简约几何 Logo
+- **简约风界面「晴简 Clear」**：昼白（默认）/ 夜黑两主题一键**即时切换**（无需重启，扫描结果/输入/日志全保留）；**中英双语即时切换**；夜黑下标题栏自动变深色（Windows DWM）；头栏 logo 跟随主题
+- **窗口自适应**：默认开窗约 80% 屏幅居中；窗口缩小时**响应式缩放**（字号/间距/侧栏/表格列宽自动收紧），任意窗口比例都能看清全部功能；**侧栏可上下滚动**，配置再多也不截断
+- **应用内检查更新**：左侧栏「⟳ 检查更新」对比 GitHub/GitCode 最新发行版，发现新版显示发行说明并**一键下载**（双镜像自动兜底，带进度条）；启动后也会静默检查一次，有新版才提示
 - **首次启动条款确认**：第一次打开会要求确认“仅限自有或已获书面授权的目标 + 已阅读 TERMS”，同意后才能扫描；左侧「关于 / 使用条款」可随时查看版本、许可证和条款
 - **报告页脚**：导出的 HTML/PDF/Word/TXT/Markdown 报告自动带授权声明、项目链接和版本号
 - **复制与导出**：选中后「复制URL」/「复制主机」直接进剪贴板，方便粘贴到浏览器或扫描器；「导出选中CSV」保存主机、IP、端口、URL、归属说明与完整证据
@@ -136,14 +138,6 @@ pyinstaller --onefile --windowed --name CyberCensus --collect-all customtkinter 
 - 满意后再点 **⬇ 生成报告…** 按需选择导出格式（网页 HTML / PDF / Word DOCX / 纯文本 TXT / Markdown MD / 资产台账 CSV / 原始数据 JSON），对话框内每种格式都有一句话用途说明；保存位置可改
 - "高级参数"是独立设置窗口（并发/端口/输出目录/敏感路径/外部工具/Webhook），不再挤占结果区
 - 「高级参数 → APP/小程序包」可导入本机 APK / `.wxapkg`（文件或目录），本地静态提取包内硬编码后台域名与接口地址；扫描即使 0 资产，只要 APP/包/密钥有结果也能生成报告
-
-打包成单个 exe（可选）：
-
-```bat
-pip install pyinstaller
-pyinstaller --onefile --windowed --collect-all customtkinter --collect-all pypinyin asm_gui.pyw
-:: 产物在 dist\asm_gui.exe
-```
 
 ---
 
@@ -300,12 +294,18 @@ pyinstaller --onefile --windowed --collect-all customtkinter --collect-all pypin
 asm-tool\
 ├─ asm_gui.pyw           图形界面（双击运行，无控制台窗口）
 ├─ 启动界面.bat           界面一键启动器
-├─ cybercensus.py           主程序（采集 / 聚合 / 评分 / 出报告，CLI 与界面共用流水线）
-├─ providers.py           四平台 API 适配层
+├─ cybercensus.py           主程序（采集 / 聚合 / 证据分级 / 出报告，CLI 与界面共用流水线）
+├─ providers.py           八平台 API 适配层（FOFA/0.zone/Hunter/DayDayMap/ZoomEye/Quake/Shodan/Censys）
+├─ pivots.py              关联源插件（证书O=反查/注册人反查/同云邻居/PassiveDNS/APP 源，可插拔）
+├─ tool_updater.py        增强引擎在线更新（下载→校验→备份→原子替换，失败回滚）
+├─ port_presets.py        端口频率预设表（TOP100/1000/10000）
+├─ fingerprint.json       Web 指纹库（外置可热扩充：name/markers/risky/disable，每轮扫描自动加载）
 ├─ config.example.json    平台 Key 配置模板（复制为 config.json 使用）
 ├─ requirements.txt       可选依赖
 ├─ run.bat                启动器（无参数=打开界面；带参数=命令行模式，如 run.bat -d xx.gov.cn）
-├─ docs\                  方法论文档
+├─ docs\                  方法论文档 + 插件开发规范（plugin-dev.md）
+├─ packaging\             发行包构建脚本（Windows 单文件 exe / win32 / Linux）
+├─ examples\              定时巡航任务示例
 ├─ tests\                 回归测试（python -m unittest discover tests）
 └─ cybercensus_out\               默认输出目录（运行后生成）
 ```
@@ -596,7 +596,7 @@ python cybercensus.py -n "某单位" --scope-file scope.txt --only-scope
   │
   ├─ 阶段2.5  多平台聚合（FOFA / 0.zone / Hunter / DayDayMap / ZoomEye / Quake / Shodan / Censys）
   │    · 把锚点翻译成各平台的高精度查询（cert / domain / icp / org / ip / 统计ID / 图标）
-  │    · 四平台并行取数，平台内部限速
+  │    · 平台并行取数，平台内部限速
   │    · 按 主机+端口 去重；同主机不同端口共享平台证据
   │
   ├─ 阶段2.6  本机增强（可选）
@@ -683,21 +683,23 @@ python cybercensus.py -n "某单位" --scope-file scope.txt --only-scope
 | `cybercensus_时间戳_suspect.csv` | 疑似资产，建议人工访问核实 |
 | `cybercensus_时间戳_rejected.csv` | 已剔除资产 + 剔除原因（含第三方云/CDN） |
 | `cybercensus_时间戳_all.csv` | 全量结果（排查用） |
-| `cybercensus_时间戳.json` | 完整结构化数据（锚点、IP 归属、平台统计、每条证据、APP/包、路径线索） |
+| `cybercensus_时间戳_stix.jsonl` | **STIX 风格证据链**（每行一个 JSON）：19 种稳定证据类型码 + STIX 2.1 pattern + belongs-to relationship，确认资产可直接喂 Splunk/ELK/天眼当高置信 IOC（随 `json` 格式一起输出） |
+| `cybercensus_时间戳.json` | 完整结构化数据（锚点、IP/IPv6 归属、平台统计、每条证据、APP/包、路径线索） |
 | `cybercensus_时间戳.md` | 可读报告（Markdown，平台取数统计、平台交叉分析、三类清单、判定规则） |
 | `cybercensus_时间戳.html` | 自包含网页报告（深色单文件，含资产关系图，适合交付/打印） |
 | `cybercensus_时间戳.txt` | 纯文本报告（去掉 Markdown 标记，适合贴聊天/工单/邮件正文） |
 | `cybercensus_时间戳.docx` | Word 报告（可编辑，适合二次编写、加公司抬头） |
 | `cybercensus_时间戳.pdf` | PDF 报告（由 HTML 无头打印，适合邮件/存档；需本机 Edge/Chrome） |
 
-CSV 字段（最后一列 `plain` 是证据的白话翻译，方便不看技术细节的人理解归属依据）：
+CSV 字段（最后一列 `plain` 是证据的白话翻译，方便不看技术细节的人理解归属依据；`ipv6` 列来自被动收集的 AAAA/SPF ip6 记录）：
 
 ```
-confidence, host, ip, port, scheme, status, title, server, tech,
+confidence, scope, host, ip, ipv6, port, scheme, status, title, server, tech,
 cert_org, cert_san, beian, analytics, favicon,
 providers, prov_kinds, prov_beian, prov_cert, prov_org,
 source, evidence, reject_reason, urls, plain, findings,
-emails, phones, authorities, refs, site_code, police_beian
+emails, phones, authorities, refs, site_code, police_beian,
+trackings, registry_ids, asn, asn_org, verify_tokens, cloud
 ```
 
 ---
@@ -731,7 +733,7 @@ emails, phones, authorities, refs, site_code, police_beian
 21. **简称/别名支持（"四川移动"类输入不再全空）**：四个机制配合——① **bigram 覆盖率宽松匹配**（简称验证用："四川移动" ↔ "中国移动通信集团四川有限公司" 覆盖率 67% 通过；"某某市人民医院" vs "某某市莞城医院" 覆盖率 50% 拒绝，分级仍严格不受影响）；② **meta 描述提取**（SPA 站标题为空时，单位全名常在 description 里）；③ **省级拼音互证 + 行业词核验**（"四川移动" ↔ `sc.10086.cn`：地域拼音命中且页面含"移动"才算，`www.sc.gov.cn` 省政府站因不含行业词被拒）；④ **根域深度守卫**（`wap.sc.10086.cn` 只补省级父域 `sc.10086.cn`，不把整个 `10086.cn` 集团域当锚点）+ 子域数量封顶 500；⑤ **纯被动模式同样按省份缩写挑候选**（"四川移动"命中 `wap.sc.10086.cn` / `dcp.sc.10086.cn` 时只保留省级域，实测全国资产 163 条 → 省级 18 条，不再把 10086.cn 全国资产卷进来）；⑥ **全称自动补搜简称 + 省级候选优先验证**：输入"中国移动通信集团四川有限公司"时，全称搜索只回集团总部 `www.10086.cn`，工具自动提炼"四川移动"补搜，并把 `wap.sc.10086.cn` 这类省级候选排到验证队列最前（不再被 `www.gov.cn` 等高分门户挤掉）；非政务目标自动跳过 `.gov.cn` 候选，不探测无关政府站点；⑦ **确定性域名种子表**（不依赖搜索引擎返回，验证仍严格）：五大运营商（移动 `10086.cn` / 联通 `10010.com` / 电信 `189.cn` / 铁塔 / 广电）生成 `wap.<省缩写>.<根域>`，省级政府生成 `www.<省缩写>.gov.cn`——实测 Bing 限流降级时会漏掉这些站点，种子表保证"四川移动""四川省人民政府"类目标仍能起锚；医院、银行、普通企业没有通用域名规律，仍走搜索 + 标题/证书互证。短名称（≤4字）会提示改用全称。实测两个名称（"四川移动"/"中国移动通信集团四川有限公司"）均稳定得到 确认 6 + 疑似 11。
 22. **移动端 APP 发现（App Store 免费 API）**：用 Apple 公开搜索 API（免 Key、JSON）按单位名查应用，三通道归属过滤——应用名含单位名（模糊阈值 80%，"微乐四川麻将移动版"这类凑巧共享词元的无关应用被拒）/ 开发者严格匹配锚点组织名 / **中文名 ↔ 英文开发者**（地域拼音+行业英文词："四川移动" ↔ "China Mobile Group Sichuan Company Limited"）；开发者主页域名作为候选资产进入互证。报告单列"📱 移动端应用"节。实测"四川移动"精确命中"四川移动O域门户"、"移动大掌柜"2 个真实 APP。`--no-apps` 可关。
 23. **新媒体侧的能力边界（如实说明）**：公众号——文章通道已接（`site:mp.weixin.qq.com` 检索+正文域名提取），小单位无文章收录时自动跳过；**公众号账号本身无法免登录枚举**；小程序/Android APP 的安装包需人工获取后本地分析（`--wxapkg` / `--apk`，见第 27 条），本工具不代下载商店包。小程序后端域名通常已因 ICP 备案含在台账域名中。
-24. **借鉴 ARL/ShuiZe/Goby/ENscan 的增强**：① **指纹库扩到 40+**（泛微/致远/用友/金蝶/帆软/通达/蓝凌/若依/Nacos/Zabbix/Kibana/Docker-Registry/深信服 SSL-VPN 等国产组件），命中**已知漏洞家族时报告单列"⚠️ 风险组件提示"**（仅指纹识别，不执行任何 POC）；② **Banner 抓取**（Goby 式服务识别）：非 Web 开放端口自动读 SSH/FTP/MySQL/Redis 等版本横幅；③ **联系邮箱提取**（ShuiZe/ENscan 维度）：页面正文与搜索摘要提取邮箱，报告单列"联系方式"节，实测挖到 `dggcjsb@dg.gov.cn` 等真实联系邮箱；④ **动态备份探测**（Goby/ARL 思路）：按域名主体生成 `/域名.zip`、`.rar`、`.tar.gz`、`.sql` 探测，覆盖"站点备份包"泄露；⑤ **搜索引擎备案号提取**（ENscan 备案维度的免费等效）：名称+"ICP备案"查询从摘要提取备案号。
+24. **借鉴 ARL/ShuiZe/Goby/ENscan 的增强**：① **指纹库 59 条且外置可扩充**（`fingerprint.json`：泛微/致远/用友/金蝶/帆软/通达/蓝凌/若依/Nacos/Zabbix/Kibana/亿赛通/东方通TongWeb/宝兰德/Node-RED/Metabase 等国产组件与运维面板；**每轮扫描自动热加载**——同名条目覆盖内置、新条目追加、文件损坏回退内置库，改文件即扩充指纹不用重新打包；格式与消费规范见 [`docs/plugin-dev.md`](docs/plugin-dev.md)），命中**已知漏洞家族时报告单列"⚠️ 风险组件提示"**（仅指纹识别，不执行任何 POC）；② **Banner 抓取**（Goby 式服务识别）：非 Web 开放端口自动读 SSH/FTP/MySQL/Redis 等版本横幅；③ **联系邮箱提取**（ShuiZe/ENscan 维度）：页面正文与搜索摘要提取邮箱，报告单列"联系方式"节，实测挖到 `dggcjsb@dg.gov.cn` 等真实联系邮箱；④ **动态备份探测**（Goby/ARL 思路）：按域名主体生成 `/域名.zip`、`.rar`、`.tar.gz`、`.sql` 探测，覆盖"站点备份包"泄露；⑤ **搜索引擎备案号提取**（ENscan 备案维度的免费等效）：名称+"ICP备案"查询从摘要提取备案号。
 25. **摘要数据自验证（防目录站污染）**：搜索摘要里出现的备案号/信用代码可能是**目录站自己的**（求医网/博禾等聚合页同时提到单位名和它们自己的备案号）——这类摘要数据只进候选集，必须"反查结果包含已知域名"自验证通过才升级为锚点。实测拦截过目录站备案号被误当 A 级锚点的污染链。
 26. **增强引擎联动（不造轮子，只做调度）**：免安装包的 `tools\` 或本机 PATH 里有下列工具时自动调用，输出归一化后**并入同一份台账**参与证据分级；未安装则静默跳过，exe 依旧零依赖：
     - **subfinder**（`-d 域名 -silent`）：多源被动大字典子域 → 资产来源 `ext:subfinder`，主域名子域按 A 级证据归级；
@@ -779,6 +781,9 @@ emails, phones, authorities, refs, site_code, police_beian
 36. **ASN / 网段扩展**：`--asn AS12345` 查 RIPEstat 宣告前缀并写入报告；`--scan-asn` 才把前缀展开成 IP 加入主动扫描（上限 4096 IP，需授权确认）。适合"只有一个 IP、没有域名"的自有网段资产。界面「高级参数 → 目标 ASN」可填多个并勾选扫描。
 37. **持续监控**：`--watch 30` 每 30 分钟自动重扫，复用 `baseline.json` 做新增/下线/变化对比并触发 Webhook；界面「高级参数 → 持续监控」填分钟数（0=关），扫描完成后自动倒计时，可点「停止监控」取消。
 38. **资产关系图谱**：JSON 输出 `asset_graph`（nodes/edges），HTML 报告内置可交互 canvas（悬停查看、滚轮预留），Markdown/Word 报告输出关系摘要。链路包括 主机→IP→ASN、证书 O=、RDAP 注册人、统计 ID、验证令牌。
+39. **IPv6 被动资产收集**：DNS 查询含 AAAA 记录；SPF `ip6:` 授权地址收集；存活资产探测后自动解析 AAAA 存入 `ipv6` 字段（CSV 独立列、JSON `ipv6_prefixes` 汇总）。v6 网段无法扫描（一个 /64 是 2^64），全部走被动痕迹收集——v6 资产进台账但不参与主动探测。
+40. **证据链结构化导出（STIX 风格 JSONL）**：选 `json` 格式时同时输出 `cybercensus_时间戳_stix.jsonl`，每行一个对象：证据解析成 `{type, weight(A/B/C), value}`（19 种稳定类型码：beian-match / cert-org-match / footer-authority-match / email-match / human-review…）、STIX 2.1 `pattern`（domain-name/ipv4-addr 可检测表达式）、`belongs-to` relationship 与强度标注（strong/medium/weak）。确认资产直接喂 SIEM 当高置信 IOC，消费端规范见 [`docs/plugin-dev.md`](docs/plugin-dev.md) 第 4 节。
+41. **应用内检查更新**：左侧栏「⟳ 检查更新」拉取 GitHub/GitCode 最新 Release 对比当前版本；发现新版显示发行说明全文并支持**一键下载 Win64 完整包**（GitHub/GitCode 双镜像，单个镜像失败自动切换，带下载进度条），完成后可从资源管理器定位文件。启动 5 秒后也静默检查一次，有新版才在日志提示；无网/限流完全静默不打扰。
 
 ## 平台配额与频率（重要）
 
