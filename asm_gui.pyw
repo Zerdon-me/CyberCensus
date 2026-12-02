@@ -298,6 +298,29 @@ I18N = {
             "Download failed: all mirrors unreachable. Please download from the release page.",
         "发现新版本 v%s：左侧「检查更新」可一键下载":
             "New version v%s available — use \"Check Updates\" in the sidebar",
+        # —— 高级参数状态提示 / v0.20 ——
+        "✓ 主动模式默认：敏感文件60+条 · UDP探测 · 端口TOP100 —— 高级参数可调整":
+            "✓ Active mode defaults ON: 60+ sensitive-file rules · UDP probe · top-100 ports — tweak in Advanced",
+        "复核模式：疑似资产HTTP复核；敏感文件/端口需主动模式":
+            "Verify mode: HTTP re-check of suspects; sensitive files/ports need Active mode",
+        "被动模式：零触碰目标；全部主动能力关闭":
+            "Passive mode: zero touch; all active capabilities off",
+        "标准模式：锚点探测建证据；端口/敏感文件/UDP 需主动模式":
+            "Standard mode: anchor probing for evidence; ports/sensitive/UDP need Active mode",
+        "IP段×%d": "IP range×%d",
+        "退出确认 · CyberCensus": "Exit · CyberCensus",
+        "%s仍在运行。\n\n是 = 最小化到后台继续运行（窗口隐藏，任务完成后进程自动退出）\n否 = 终止 %s 并退出程序\n取消 = 返回窗口":
+            "%s still running.\n\nYes = minimize to background (window hides, process exits when done)\nNo = stop %s and quit\nCancel = back to window",
+        "（已授权主动扫描时才探测 IP 段）": " (IP ranges are probed only in authorized active mode)",
+        "筛选器模式（只分类清单，不扫描）": "Filter mode (classify list only, no scan)",
+        "缺少资产清单": "Missing asset list",
+        "筛选器模式需要先在「高级参数 → 资产范围文件」选择清单文件。":
+            "Filter mode needs a list file first: Advanced → Scope file",
+        "筛选完成": "Filter Done",
+        "筛选完成：%s": "Filter done: %s",
+        "筛选器模式：只分类清单，不扫描不触碰目标。":
+            "Filter mode: classify the list only — no scanning, no target contact.",
+        "筛选失败：%s": "Filter failed: %s",
     },
 }
 _LANG = "zh"
@@ -471,6 +494,10 @@ def parse_targets(text):
         kind = cybercensus.classify_target(t)
         if kind == "ip":
             ips.add(t)
+        elif kind == "iprange":
+            err = cybercensus._add_ip_target(ips, t)
+            if err:
+                errors.append(err)
         elif kind == "cidr":
             err = cybercensus._add_ip_target(ips, t)
             if err:
@@ -1407,12 +1434,18 @@ class App(ctk.CTk):
             font=self.f_mono_sm, text_color=GRAY)
         self.lbl_progress.pack(side="left", padx=(10, 0))
 
-        # ---- 高级参数（独立窗口，不挤占结果区） ----
+        # ---- 高级参数（显眼按钮 + 当前状态提示：授权扫描时这些能力默认已开）----
+        adv_state = []
+        self.lbl_adv_state = ctk.CTkLabel(m, text="", font=self.f_mono_sm,
+                                          text_color=GRAY, anchor="w")
         self.btn_adv = ctk.CTkButton(
-            m, text=tr("⚙  高级参数 // ADVANCED"), width=190, height=26, corner_radius=6,
-            fg_color="transparent", hover_color=CARD_HI,
-            font=self.f_mono_sm, text_color=GRAY, anchor="w", command=self._open_adv)
+            m, text="⚙  " + tr("高级参数 // ADVANCED"), width=220, height=32,
+            corner_radius=8, fg_color="transparent", hover_color=CARD_HI,
+            border_width=1, border_color=STROKE,
+            font=self.f_mono_sm, text_color=ACCENT, anchor="w",
+            command=self._open_adv)
         self.btn_adv.pack(anchor="w", pady=(5, 0))
+        self.lbl_adv_state.pack(anchor="w", padx=(14, 0), pady=(0, 2))
 
         # ---- 结果卡片 ----
         frm_cards = ctk.CTkFrame(m, fg_color="transparent", height=1)
@@ -1643,7 +1676,7 @@ class App(ctk.CTk):
         ctk.CTkSwitch(f, text=tr("C段扩展(仅主动)"), variable=self.var_cscan,
                       progress_color=ACCENT
                       ).grid(row=1, column=5, sticky="w", padx=(8, 14))
-        self.var_udp = ctk.BooleanVar(value=False)
+        self.var_udp = ctk.BooleanVar(value=True)
         ctk.CTkSwitch(f, text=tr("UDP探测(仅主动)"), variable=self.var_udp,
                       progress_color=ACCENT
                       ).grid(row=2, column=5, sticky="w", padx=(8, 14))
@@ -1741,7 +1774,12 @@ class App(ctk.CTk):
         self.var_only_scope = ctk.BooleanVar(value=False)
         ctk.CTkSwitch(f, text=tr("只看范围内/相似资产（过滤无关项）"),
                       variable=self.var_only_scope, progress_color=ACCENT
-                      ).grid(row=13, column=0, columnspan=6, sticky="w",
+                      ).grid(row=13, column=0, columnspan=3, sticky="w",
+                             padx=(14, 0), pady=(0, 6))
+        self.var_scope_check = ctk.BooleanVar(value=False)
+        ctk.CTkSwitch(f, text=tr("筛选器模式（只分类清单，不扫描）"),
+                      variable=self.var_scope_check, progress_color=ACCENT
+                      ).grid(row=13, column=3, columnspan=3, sticky="w",
                              padx=(14, 0), pady=(0, 6))
 
         ctk.CTkLabel(f, text=tr("报告保留")).grid(row=14, column=0, sticky="e",
@@ -1817,6 +1855,27 @@ class App(ctk.CTk):
             self.sw_auth.pack(side="right", padx=(0, 6))
         else:
             self.sw_auth.pack_forget()
+        # 高级参数状态提示：让用户知道当前模式下哪些能力默认已开
+        try:
+            self._update_adv_hint(name)
+        except Exception:
+            pass
+
+    def _update_adv_hint(self, mode=None):
+        """高级参数按钮下方的状态行：当前模式默认开启/关闭的关键能力。"""
+        mode = mode or getattr(self, "_mode", "标准")
+        if mode == "主动":
+            tip = tr("✓ 主动模式默认：敏感文件60+条 · UDP探测 · 端口TOP100 —— 高级参数可调整")
+        elif mode == "复核":
+            tip = tr("复核模式：疑似资产HTTP复核；敏感文件/端口需主动模式")
+        elif mode == "被动":
+            tip = tr("被动模式：零触碰目标；全部主动能力关闭")
+        else:
+            tip = tr("标准模式：锚点探测建证据；端口/敏感文件/UDP 需主动模式")
+        try:
+            self.lbl_adv_state.configure(text=tip, text_color=GRAY)
+        except Exception:
+            pass
 
     # ---- 定时巡航面板（GUI 版 --tasks） ----
     def _build_cruise_tab(self, tab):
@@ -2563,7 +2622,10 @@ class App(ctk.CTk):
             parts.append(tr("域名×%d") % len(domains))
         if ips:
             parts.append(tr("IP×%d") % len(ips))
-        self.lbl_preview.configure(text=tr("识别：") + "、".join(parts), text_color=GREEN)
+        self.lbl_preview.configure(
+            text=tr("识别：") + "、".join(parts)
+            + (tr("（已授权主动扫描时才探测 IP 段）") if ips else ""),
+            text_color=GREEN)
 
     # ---- 平台可用性 ----
     def _refresh_platforms(self):
@@ -2998,6 +3060,37 @@ class App(ctk.CTk):
                       command=win.destroy).pack(side="left", padx=8)
 
     # ---- 开始/停止 ----
+    def _run_scope_check_gui(self):
+        """筛选器模式：后台分类清单，结果 CSV 弹提示 + 打开文件夹。"""
+        args = argparse.Namespace(
+            scope_file=self.var_scope_file.get().strip(),
+            scope=[],
+            out=os.path.abspath(self.var_out.get().strip() or "cybercensus_out"),
+        )
+        names, domains, _ips, _errs = parse_targets(self.ent_target.get())
+        self.tabview.set(tr("运行日志"))
+        self._append_log("筛选器模式：只分类清单，不扫描不触碰目标。", "#")
+
+        def job():
+            try:
+                path = cybercensus.run_scope_check(args, domains=sorted(domains))
+                self._queue.put(("scope_check_done", path))
+            except Exception as e:
+                self._queue.put(("log", "筛选失败：%s" % str(e)[:200], "!"))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _on_scope_check_done(self, path):
+        self._append_log("筛选完成：%s" % path, "+")
+        self._last_out_dir = os.path.dirname(path)
+        self.btn_open_out.configure(state="normal")
+        self._set_status("● 筛选完成", GREEN)
+        try:
+            messagebox.showinfo("筛选完成",
+                                "分类结果已保存：\n%s\n\n共 %d 行；双击资产行或打开输出目录查看。"
+                                % (path, sum(1 for _ in open(path, encoding="utf-8-sig")) - 1))
+        except Exception:
+            pass
+
     def _on_start(self):
         if self._worker and self._worker.is_alive():
             return
@@ -3019,6 +3112,14 @@ class App(ctk.CTk):
                 return
         if self.var_scan_asn.get() and not self.var_auth.get():
             messagebox.showwarning("需要授权", "扫描 ASN 网段属于主动行为，请先勾选书面授权确认。")
+            return
+        # 筛选器模式：只对提供的资产清单做归属分类，不扫描不触碰目标
+        if self.var_scope_check.get():
+            if not self.var_scope_file.get().strip():
+                messagebox.showwarning("缺少资产清单",
+                                       "筛选器模式需要先在「高级参数 → 资产范围文件」选择清单文件。")
+                return
+            self._run_scope_check_gui()
             return
         platforms = [n for n, v in self.var_platforms.items() if v.get()]
         packages = [p.strip() for p in re.split(r"[;\n]+", self.var_packages.get())
@@ -3168,6 +3269,8 @@ class App(ctk.CTk):
                     self._on_report_done(*item[1])
                 elif item[0] == "error":
                     self._on_error(item[1])
+                elif item[0] == "scope_check_done":
+                    self._on_scope_check_done(item[1])
         except queue.Empty:
             pass
         self.after(100, self._poll)
@@ -3457,9 +3560,32 @@ class App(ctk.CTk):
 
     # ---- 关闭 ----
     def _on_close(self):
-        if self._worker and self._worker.is_alive():
-            if not messagebox.askyesno(APP_TITLE, "测绘仍在运行，确定退出吗？"):
+        """点 X 退出：扫描/巡航进行中时三选——后台运行 / 直接退出 / 取消。
+
+        后台运行 = 隐藏窗口，扫描线程/巡航子进程继续跑，任务栏托盘无图标
+        但进程保留；重新打开 exe 会是全新实例（旧实例跑完即退出）。
+        """
+        scanning = bool(self._worker and self._worker.is_alive())
+        cruising = bool(getattr(self, "_cruise_proc", None)
+                        and self._cruise_proc.poll() is None)
+        if scanning or cruising:
+            what = tr("扫描") if scanning else tr("后台巡航")
+            if cruising and scanning:
+                what = tr("扫描与后台巡航")
+            ans = messagebox.askyesnocancel(
+                APP_TITLE,
+                tr("%s仍在运行。\n\n"
+                   "是 = 最小化到后台继续运行（窗口隐藏，任务完成后进程自动退出）\n"
+                   "否 = 终止 %s 并退出程序\n"
+                   "取消 = 返回窗口") % (what, what))
+            if ans is None:
                 return
+            if ans:                       # 后台运行：隐藏窗口，不终止进程
+                try:
+                    self.withdraw()
+                    return
+                except Exception:
+                    pass
         cybercensus.LOG_HOOK = None
         if getattr(self, "_cruise_proc", None):
             try:

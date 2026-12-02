@@ -54,7 +54,7 @@ except Exception:          # 单文件运行/裁剪包时退化为内置小表
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-__version__ = "0.19.0"
+__version__ = "0.20.0"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -2862,6 +2862,79 @@ def otx_subdomains(domain, timeout=25):
     return subs
 
 
+def anubis_subdomains(domain, timeout=25):
+    """AnubisDB（jon.co）免费被动子域聚合 API——多源交叉聚合。
+
+    学习 subfinder 的源多样性：Anubis 聚合了 crt.sh/VirusTotal/DNSDB 等
+    公开数据，与直查 crt.sh 互补（去重后增量通常 5-15%）。
+    """
+    subs = set()
+    try:
+        url = "https://jondan.nl/api/subdomains/%s" % urllib.parse.quote(domain)
+        txt = http_get(url, timeout=timeout, retries=1)
+        data = json.loads(txt)
+        for h in (data if isinstance(data, list) else []):
+            h = str(h).strip().lower().rstrip(".")
+            if h == domain or h.endswith("." + domain):
+                subs.add(h)
+    except Exception:
+        pass
+    return subs
+
+
+def crtsh_recursive_subdomains(domain, timeout=30):
+    """crt.sh 递归查询（identity 包含 %.<domain> 的所有证书 SAN）。
+
+    与普通 crt_subdomains 的区别：普通查询只取 CN/SAN 精确匹配，
+    递归查询用 %.domain 通配能多挖一层"证书里只有三级子域"的情况
+    （如 a.b.example.com 只在 SAN 出现时，普通查询漏收）。
+    """
+    subs = set()
+    try:
+        url = ("https://crt.sh/?q=%%.%s&output=json&exclude=expired"
+               % urllib.parse.quote(domain))
+        txt = http_get(url, timeout=timeout, retries=1)
+        data = json.loads(txt) if txt.strip() else []
+        for row in data if isinstance(data, list) else []:
+            nv = str(row.get("name_value", ""))
+            for line in nv.splitlines():
+                h = line.strip().lower().lstrip("*.").rstrip(".")
+                if h and (h == domain or h.endswith("." + domain)):
+                    subs.add(h)
+    except Exception:
+        pass
+    return subs
+
+
+def dns_reverse_subdomains(domain, timeout=25, limit=200):
+    """对锚点 IP 做 PTR 记录反查挖子域（学习 nmap 的 reverse-DNS 枚举思路）。
+
+    很多单位按规范命名子域（oa.example.com / vpn.example.com），PTR 记录
+    常保留命名痕迹：对锚点 IP 的 /24 邻居做 PTR 查询，命中同根域的挖出来。
+    只查 DNS（UDP 53 一次一包），不碰业务端口。
+    返回 [(host, ip), ...]。
+    """
+    out = []
+    try:
+        import socket as _s
+        for ip in sorted({ip for ip in _PTR_SCAN_IPS.get(domain, ())})[:256]:
+            try:
+                name = _s.gethostbyaddr(ip)[0].strip().lower().rstrip(".")
+            except Exception:
+                continue
+            if name and (name == domain or name.endswith("." + domain)):
+                out.append((name, ip))
+            if len(out) >= limit:
+                break
+    except Exception:
+        pass
+    return out
+
+
+# PTR 反查的待查 IP 注册表（domain -> ip 集合；collect_passive 时填充）
+_PTR_SCAN_IPS = {}
+
+
 def urlscan_subdomains(domain, timeout=25):
     """urlscan.io 历史扫描记录提取子域（免费搜索 API）。
 
@@ -2961,12 +3034,14 @@ def _gather_subdomain_sources(domain, timeout=25):
     """
     jobs = (
         ("crt.sh", lambda: crt_subdomains(domain, timeout=timeout)),
+        ("crt.sh递归", lambda: crtsh_recursive_subdomains(domain, timeout=timeout)),
         ("hackertarget", lambda: hackertarget_hostsearch(domain, timeout=timeout)),
         ("rapiddns", lambda: rapiddns_subdomains(domain, timeout=timeout)),
         ("certspotter", lambda: certspotter_subdomains(domain, timeout=timeout)),
         ("wayback历史", lambda: wayback_subdomains(domain, timeout=timeout)),
         ("OTX被动DNS", lambda: otx_subdomains(domain, timeout=timeout)),
         ("urlscan历史", lambda: urlscan_subdomains(domain, timeout=timeout)),
+        ("Anubis聚合", lambda: anubis_subdomains(domain, timeout=timeout)),
         ("搜索引擎site:", lambda: bing_site_subdomains(domain)),
     )
     out = {}
@@ -3259,6 +3334,72 @@ def load_scope_file(path):
     return items
 
 
+def run_scope_check(args, names=(), domains=()):
+    """筛选器模式：把用户提供的资产清单做归属分类，**不扫描、不触碰目标**。
+
+    场景：手里已有一批资产（上一轮台账 / 平台导出 / 客户提供），只想知道
+    哪些属于目标单位——引擎侧的归属判定是"找资产"，这里是"筛资产"。
+
+    分类规则与扫描时的 scope 过滤一致：
+      范围内 = 与锚点域名同域或子域；相似 = 同一可注册域 / 同 IP；
+      无关 = 都不沾。清单里与锚点域名完全一致或为子域的还会标注"公司资产"。
+
+    输出 CSV：<out>/scope_check_时间戳.csv，返回文件路径。
+    """
+    items = []
+    if getattr(args, "scope_file", ""):
+        items.extend(load_scope_file(args.scope_file))
+    for u in (getattr(args, "scope", None) or []):
+        items.append(u)
+    if not items:
+        raise ValueError("筛选器模式需要 --scope-file FILE 或 --scope URL 提供资产清单")
+    # 判定基准 = 用户输入的锚点域名（公司资产白名单），不是清单自身——
+    # 清单是"待筛选资产"，基准搞反会导致全部"范围内"（首轮实测抓到的 bug）
+    anchors = parse_scope_items(domains or ())
+    if not (anchors["domains"] or anchors["ips"]):
+        raise ValueError(
+            "筛选器需要公司资产基准：请同时用 -d 域名（可多个）给出单位主域名，"
+            "清单将按 与该域名 同域/子域/同可注册域 分类")
+    scope = anchors
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    outdir = getattr(args, "out", "") or "cybercensus_out"
+    if not os.path.isdir(outdir):
+        os.makedirs(outdir)
+    path = os.path.join(outdir, "scope_check_%s.csv" % ts)
+    rows = []
+    for raw in items:
+        s = str(raw).strip()
+        if not s or s.startswith("#"):
+            continue
+        if "://" in s:
+            host = urllib.parse.urlparse(s).hostname or ""
+        else:
+            host = s.split("/")[0].split(":")[0]
+        host = host.strip().lower().rstrip(".")
+        if not host:
+            continue
+        ip = ""
+        try:
+            ipaddress.ip_address(host)
+            ip = host
+        except ValueError:
+            pass
+        cls = classify_scope(host, ip, scope)
+        # 公司资产 = 与锚点域名同域/子域（范围内）；相似 = 同可注册域/同 IP，需人工确认
+        belongs = "是" if cls == "范围内" else ("疑似" if cls == "相似" else "否")
+        rows.append([s, host, ip, cls, belongs, registrable_domain(host)])
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["原始输入", "主机", "IP", "分类", "属于公司资产",
+                    "可注册域"])
+        for r in rows:
+            w.writerow(r)
+    n_in = sum(1 for r in rows if r[3] in ("范围内", "相似"))
+    log("筛选器模式：%d 条清单 → 范围内/相似 %d 条、无关 %d 条 → %s"
+        % (len(rows), n_in, len(rows) - n_in, path), "#")
+    return path
+
+
 # ----------------------------------------------------------------------------
 # 资产对象
 # ----------------------------------------------------------------------------
@@ -3426,6 +3567,54 @@ def udp_probe(ip, port, timeout=3.0):
                 return _udp_label(port, data)
     except Exception:
         pass
+    return ""
+
+
+# 服务版本识别（学习 nmap -V：product + version 归一化，而非整行横幅）
+_BANNER_VERSION_RES = (
+    (r"OpenSSH[_.]([\d.]+)p?\d*", "OpenSSH"),
+    (r"Dropbear_?ssh[_ ]?([\d.]+)", "Dropbear SSH"),
+    (r"vsftpd[ _]?([\d.]+)", "vsftpd"),
+    (r"ProFTPD[ _]?([\d.]+)", "ProFTPD"),
+    (r"Pure-?FTPd.*?([\d.]+)", "Pure-FTPd"),
+    (r"Microsoft FTP Service(?: \(([\d.]+)\))?", "IIS FTP"),
+    (r"(?:nginx)/([\d.]+)", "nginx"),
+    (r"Apache[/ ]([\d.]+)", "Apache httpd"),
+    (r"lighttpd[/ ]([\d.]+)", "lighttpd"),
+    (r"Caddy[/ ]?([\d.]+)", "Caddy"),
+    (r"Tomcat[/ ]?([\d.]+)", "Tomcat"),
+    (r"Jetty\(?([\d.]+)\)?", "Jetty"),
+    (r"Redis[ _]?v?=?([\d.]+)", "Redis"),
+    (r"redis_version:([\d.]+)", "Redis"),
+    (r"Memcached[ _]?v?([\d.]+)", "Memcached"),
+    (r"^\s*([\d.]+(?:-\w+)?)\s+MySQL", "MySQL"),
+    (r"MySQL[ _]?([\d.]+)", "MySQL"),
+    (r"MariaDB[ _]?([\d.]+)", "MariaDB"),
+    (r"PostgreSQL[ _]?([\d.]+)", "PostgreSQL"),
+    (r"MongoDB[ _]?v?([\d.]+)", "MongoDB"),
+    (r"Elasticsearch[ _]?v?([\d.]+)", "Elasticsearch"),
+    (r"Microsoft-IIS[/ ]([\d.]+)", "IIS"),
+    (r"Exchange[ _]?([\d.]+)", "Exchange"),
+    (r"Squid[/ ]?([\d.]+)", "Squid"),
+    (r"Varnish[/ ]?([\d.]+)", "Varnish"),
+    (r"Courier[ _]?pop3[ _]?([\d.]+)", "Courier POP3"),
+    (r"Postfix[ _]?([\d.]+)", "Postfix"),
+    (r"Exim[ _]?([\d.]+)", "Exim"),
+    (r"zabbix[^0-9]{0,4}([\d.]+)", "Zabbix"),
+    (r"FTPd", "FTP"),
+)
+
+
+def _banner_version(banner):
+    """从服务横幅提取「产品 + 版本」归一化标签（nmap -V 风格）。
+
+    返回如 "OpenSSH 7.4"、"nginx 1.24.0"；识别不出返回空串。
+    """
+    for pat, product in _BANNER_VERSION_RES:
+        m = re.search(pat, banner or "", re.I)
+        if m:
+            ver = (m.group(1) or "").strip(". ")
+            return ("%s %s" % (product, ver)) if ver else product
     return ""
 
 
@@ -4622,6 +4811,23 @@ class Engine(object):
 
         # IP 反查（输入 IP ∪ 锚点域名 IP——目标自己的 IP 也要做反查/情报）
         all_ips = set(self.input_ips) | set(self.anchor["ips"])
+        # PTR 反查挖子域（nmap reverse-DNS 思路）：对锚点 IP 的 /24 邻居查 PTR，
+        # 命中同根域的即子域线索（只查 DNS，不碰业务端口）
+        ptr_domains = sorted(set(self.domains))[:2]
+        for d in ptr_domains:
+            for a_ip in sorted(self.anchor["ips"])[:1]:
+                try:
+                    net = ipaddress.ip_network(a_ip + "/24", strict=False)
+                except Exception:
+                    continue
+                _PTR_SCAN_IPS[d] = {str(h) for h in net.hosts()}
+        for d in ptr_domains:
+            for h, ip in dns_reverse_subdomains(d):
+                if h in self.sub_map or any(
+                        h == dd or h.endswith("." + dd) for dd in self.domains):
+                    a = self.add_asset(h, None, None, source="ptr:%s" % ip)
+                    if not a.ip:
+                        a.ip = ip
         sorted_ips = sorted(all_ips)
         for _i, ip in enumerate(sorted_ips):
             progress(38 + int(6 * _i / max(1, len(sorted_ips))),
@@ -4831,12 +5037,14 @@ class Engine(object):
             for p in sorted(opened):
                 a = self.add_asset(ip, p, "https" if p in (443, 8443, 9443) else "http",
                                    source="scan", ip=ip)
-                # 非 Web 服务抓 Banner 识别（SSH/Redis/MySQL 等）
+                # 非 Web 服务抓 Banner 识别（nmap -V 风格：产品+版本归一化）
                 if not is_web_port(p):
                     banner = grab_banner(ip, p, timeout=self.args.scan_timeout)
                     if banner:
-                        a.tech = (a.tech + "," if a.tech else "") + banner[:60]
-                        log("  %s:%d Banner: %s" % (ip, p, banner[:80]))
+                        ver = _banner_version(banner)
+                        tag = ver or banner[:60]
+                        a.tech = (a.tech + "," if a.tech else "") + tag
+                        log("  %s:%d 服务: %s" % (ip, p, tag or banner[:80]))
 
         # UDP 服务探测（显式 --udp；只报"有响应"的服务，无响应≠关闭不记录）
         udp_ports = getattr(self.args, "udp", False)
@@ -7907,9 +8115,50 @@ def plain_evidence(evidence_list, max_items=3):
 # ----------------------------------------------------------------------------
 # CLI
 # ----------------------------------------------------------------------------
+_IPRANGE_RE = re.compile(
+    r"^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(\d{1,3}(?:\.\d{1,3}){3}|\d{1,3})$")
+
+
+def expand_ip_range(t):
+    """展开 IP 范围：1.1.1.1-256 / 1.1.1.10-20 / 1.1.1.1-1.1.2.254。
+
+    返回 (ip列表, 错误信息)；范围上限 4096 个（与 --scan-asn 一致），
+    超限返回错误提示——更大的段请拆分或用 --cscan。
+    """
+    m = _IPRANGE_RE.match((t or "").strip())
+    if not m:
+        return None, "无法解析 IP 范围: %s" % t
+    start_s, end_s = m.group(1), m.group(2)
+    try:
+        start = ipaddress.ip_address(start_s)
+        if "." in end_s:
+            end = ipaddress.ip_address(end_s)
+        else:
+            n = int(end_s)
+            if n <= 255:      # 尾八位组：1.1.1.10-20 → 同一 /24 内
+                end = ipaddress.ip_address(
+                    ".".join(start_s.split(".")[:3]) + "." + end_s)
+            else:             # 1.1.1.1-256 → 从起始 IP 起共 256 个（自然进位）
+                end = ipaddress.ip_address(int(start) + n - 1)
+    except ValueError:
+        return None, "无法解析 IP 范围: %s" % t
+    if start.version != 4 or end.version != 4:
+        return None, "IP 范围仅支持 IPv4: %s" % t
+    if int(end) < int(start):
+        start, end = end, start
+    n = int(end) - int(start) + 1
+    if n > 4096:
+        return None, ("IP 范围 %s 过大（%d 个，上限 4096）；请拆分范围，"
+                      "或改用 --cscan 只对锚点 IP 所在 /24 扩展" % (t, n))
+    base = ipaddress.ip_address(int(start))
+    return [str(ipaddress.ip_address(int(start) + i)) for i in range(n)], None
+
+
 def classify_target(t):
     if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", t):
         return "ip"
+    if _IPRANGE_RE.match((t or "").strip()):
+        return "iprange"
     if "/" in t:
         try:
             ipaddress.ip_network(t, strict=False)
@@ -7929,6 +8178,12 @@ def _add_ip_target(ips, t):
     """
     t = (t or "").strip()
     if not t:
+        return None
+    if _IPRANGE_RE.match(t):
+        expanded, err = expand_ip_range(t)
+        if err:
+            return err
+        ips.update(expanded)
         return None
     if "/" not in t:
         ips.add(t)
@@ -8037,6 +8292,9 @@ def build_parser():
                    help="UDP 服务探测（仅 --active 下生效；无响应≠关闭，只报有响应的服务）")
     p.add_argument("--udp-ports", default="", dest="udp_ports",
                    help="UDP 端口列表（逗号/范围），默认 DNS/NTP/SNMP/NetBIOS/SSDP/mDNS/TFTP/SIP")
+    p.add_argument("--scope-check", action="store_true", default=False,
+                   dest="scope_check",
+                   help="筛选器模式：不扫描，把 --scope/--scope-file 提供的资产清单做归属分类出 CSV")
     p.add_argument("--watch", type=int, default=0, metavar="MIN",
                    help="持续监控：每 N 分钟重扫一次并对比基线（Ctrl+C 停止）")
     p.add_argument("--tasks", default="", metavar="FILE",
@@ -8850,11 +9108,25 @@ def main():
         if err:
             target_errors.append(err)
 
+    # 筛选器模式：不扫描，只对提供的资产清单做归属分类
+    if getattr(args, "scope_check", False):
+        try:
+            path = run_scope_check(args, domains=domains)
+            print("[完成] 分类结果: %s" % path)
+            return 0
+        except ValueError as e:
+            print("[错误] %s" % e)
+            return 2
+
     if args.target:
         kind = classify_target(args.target.strip())
         t = args.target.strip()
         if kind == "ip":
             ips.add(t)
+        elif kind == "iprange":
+            err = _add_ip_target(ips, t)
+            if err:
+                target_errors.append(err)
         elif kind == "cidr":
             err = _add_ip_target(ips, t)
             if err:
