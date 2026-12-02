@@ -182,6 +182,7 @@ I18N = {
         "打印平台查询语句（排障）": "Print platform queries (debug)",
         "常用端口前N": "Top ports", "自定义端口": "Custom ports",
         "全端口(慢)": "All ports (slow)", "C段扩展(仅主动)": "/24 expand (active)",
+        "UDP探测(仅主动)": "UDP probe (active)",
         "输出目录": "Output dir",
         "敏感路径探测(.git/.env等，主动模式必查)":
             "Sensitive paths (.git/.env etc., active mode)",
@@ -487,7 +488,7 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
                formats=None, sensitive=None, probe_interval=0.0, webhook="",
                ext=True, packages=None, intel="", fast=False, paths=True,
                provider_keyword=False, asn="", scan_asn=False, watch=0,
-               scope_file="", only_scope=False, keep=0):
+               scope_file="", only_scope=False, keep=0, udp=False):
     """由界面选择构造 argparse.Namespace（与 CLI 参数一一对应）。
 
     mode: passive / standard / verify / active
@@ -547,6 +548,8 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
         scope_file=scope_file or "",
         only_scope=bool(only_scope),
         keep=max(0, int(keep or 0)),
+        udp=bool(udp and active),
+        udp_ports="",
         yes=True,   # 授权确认由界面勾选框承担，不再走 input()
     )
     # 端口列表（与 CLI main 相同的优先级：字典 > 自定义 > top > 内置全表）
@@ -745,6 +748,7 @@ class App(ctk.CTk):
                 "pages": self.cmb_pages.get(),
                 "scope_file": self.var_scope_file.get(),
                 "keep": self.var_keep.get(),
+                "udp": self.var_udp.get(),
                 "log": list(self._log_lines),
                 "tab": self.tabview.get(),
             }
@@ -776,6 +780,10 @@ class App(ctk.CTk):
                 self.cmb_pages.set(snap.get("pages", "1"))
                 self.var_scope_file.set(snap.get("scope_file", ""))
                 self.var_keep.set(snap.get("keep", "0"))
+                try:
+                    self.var_udp.set(bool(snap.get("udp", False)))
+                except Exception:
+                    pass
             except Exception:
                 pass
             # 重放日志
@@ -1635,6 +1643,10 @@ class App(ctk.CTk):
         ctk.CTkSwitch(f, text=tr("C段扩展(仅主动)"), variable=self.var_cscan,
                       progress_color=ACCENT
                       ).grid(row=1, column=5, sticky="w", padx=(8, 14))
+        self.var_udp = ctk.BooleanVar(value=False)
+        ctk.CTkSwitch(f, text=tr("UDP探测(仅主动)"), variable=self.var_udp,
+                      progress_color=ACCENT
+                      ).grid(row=2, column=5, sticky="w", padx=(8, 14))
 
         ctk.CTkLabel(f, text=tr("输出目录")).grid(row=2, column=0, sticky="e", padx=(14, 4), pady=6)
         self.var_out = ctk.StringVar(value="cybercensus_out")
@@ -3038,6 +3050,7 @@ class App(ctk.CTk):
             scope_file=self.var_scope_file.get().strip(),
             only_scope=self.var_only_scope.get(),
             keep=_to_int(self.var_keep.get(), 0),
+            udp=self.var_udp.get(),
         )
         self._last_out_dir = args.out
         self._last_watch = max(0, int(getattr(args, "watch", 0) or 0))
