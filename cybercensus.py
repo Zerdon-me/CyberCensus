@@ -54,7 +54,7 @@ except Exception:          # 单文件运行/裁剪包时退化为内置小表
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-__version__ = "0.18.1"
+__version__ = "0.19.0"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3357,6 +3357,78 @@ def tcp_open(host, port, timeout=3):
         return False
 
 
+# ---- UDP 服务探测（仅主动模式 + 显式 --udp；无响应≠关闭，只报"有响应"）----
+def _udp_payload(port):
+    """常见 UDP 服务的最小探测包；None = 该端口无已知安全探测包。"""
+    if port == 53:      # DNS：version.bind TXT (CHAOS class)
+        return (b"\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+                b"\x07version\x04bind\x00\x00\x10\x00\x03")
+    if port == 123:     # NTP：LI=0 VN=4 Mode=3(client)
+        return b"\x1b" + b"\x00" * 47
+    if port == 161:     # SNMPv1 GET sysDescr.0 community=public
+        return (b"\x30\x26\x02\x01\x00\x04\x06public\xa0\x19\x02\x01\x0e"
+                b"\x02\x01\x00\x02\x01\x00\x30\x0e\x30\x0c\x06\x08"
+                b"\x2b\x06\x01\x02\x01\x01\x01\x00\x05\x00")
+    if port == 137:     # NetBIOS Name Service 节点状态查询
+        return b"\x8a\x00" + b"\x00" * 10 + b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    if port == 1900:    # SSDP M-SEARCH
+        return (b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n"
+                b"MAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n")
+    if port == 5353:    # mDNS：_services._dns-sd._udp.local PTR
+        return (b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+                b"\x09_services\x07_dns-sd\x04_udp\x05local\x00\x00\x0c\x00\x01")
+    if port == 69:      # TFTP RRQ
+        return b"\x00\x01tftp\x00netascii\x00"
+    if port == 5060:    # SIP OPTIONS
+        return (b"OPTIONS sip:probe@%sip SIP/2.0\r\nVia: SIP/2.0/UDP probe\r\n"
+                b"Max-Forwards: 1\r\nFrom: <sip:probe@probe>\r\n"
+                b"To: <sip:probe@probe>\r\nCall-ID: cc\r\nCSeq: 1 OPTIONS\r\n"
+                b"Content-Length: 0\r\n\r\n")
+    return None
+
+
+def _udp_label(port, resp):
+    """按端口与响应内容给 UDP 服务打标签。"""
+    labels = {53: "DNS", 123: "NTP", 161: "SNMP", 137: "NetBIOS",
+              1900: "SSDP", 5353: "mDNS", 69: "TFTP", 5060: "SIP"}
+    base = labels.get(port, "UDP服务")
+    extra = ""
+    try:
+        if port == 161 and b"public" not in resp[:64]:
+            extra = "（community 非 public）"
+        elif port == 53 and b"version" in resp.lower()[:200]:
+            m = re.search(rb'version"\s*TXT[^"]*"([^"]{2,40})"', resp, re.I)
+            extra = "（%s）" % m.group(1).decode("ascii", "replace") if m else ""
+        elif port in (1900, 5353):
+            m = re.search(rb"SERVER:\s*([^\r\n]{4,80})", resp, re.I)
+            if m:
+                extra = "（%s）" % m.group(1).decode("utf-8", "replace").strip()
+    except Exception:
+        pass
+    return base + extra
+
+
+def udp_probe(ip, port, timeout=3.0):
+    """发一个 UDP 探测包并等待响应。
+
+    UDP 无响应 ≠ 关闭（防火墙丢包/服务静默都一样），所以**只把"有响应"
+    的端口当作发现结果**，响应内容进 tech 标签。返回标签字符串或 ""。
+    """
+    payload = _udp_payload(port)
+    if payload is None:
+        return ""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(timeout)
+            s.sendto(payload, (ip, port))
+            data, _addr = s.recvfrom(4096)
+            if data:
+                return _udp_label(port, data)
+    except Exception:
+        pass
+    return ""
+
+
 def grab_banner(ip, port, timeout=3):
     """端口 Banner 抓取：轻量服务识别（借鉴 Goby/ARL 的服务版本识别）。
 
@@ -3488,6 +3560,56 @@ def _chk_sql(b):
     return (b"CREATE TABLE" in b[:4096] or b"INSERT INTO" in b[:4096]) and len(b) > 1024
 
 
+def _chk_doc(b):
+    # OLE2 复合文档魔数（doc/xls/ppt 旧格式）
+    return b[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" and len(b) > 1024
+
+
+def _chk_docx(b):
+    # OOXML = zip 容器 + [Content_Types].xml 早期出现（vs 普通 zip 备份）
+    return (b[:4] == b"PK\x03\x04" and len(b) > 2048
+            and (b"word/" in b[:2048] or b"xl/" in b[:2048]
+                 or b"ppt/" in b[:2048]))
+
+
+def _chk_pdf(b):
+    return b[:5] == b"%PDF-" and len(b) > 512
+
+
+def _chk_7z(b):
+    return b[:6] == b"7z\xbc\xaf\x27\x1c" and len(b) > 2048
+
+
+def _chk_gz(b):
+    # .gz（非 tar.gz 单文件 gzip）
+    return b[:2] == b"\x1f\x8b" and len(b) > 512
+
+
+def _chk_bak(b):
+    # .bak：内容不定——命中启发式：SQL/配置/XML/明文数据库特征
+    return (b"CREATE TABLE" in b[:4096] or b"INSERT INTO" in b[:4096]
+            or b"<?xml" in b[:256] or b"SOFTWARE\\" in b[:4096]
+            or b"mod_load" in b[:4096]) and len(b) > 512
+
+
+def _chk_dump(b):
+    # mysqldump / pg_dump / sqlite：-- MySQL dump、PGDMP、SQLite format 3
+    return (b"MySQL dump" in b[:1024] or b"PGDMP" in b[:32]
+            or b"SQLite format 3" in b[:16])
+
+
+def _chk_mdb(b):
+    # Access 数据库 / SQLite
+    return (b"Standard Jet DB" in b[:64]
+            or b"SQLite format 3" in b[:16])
+
+
+def _chk_dirlist(b):
+    # 目录列表页（Apache/Nginx autoindex）
+    return (b"Index of /" in b[:512]
+            or b"Directory listing for" in b[:512])
+
+
 SENSITIVE_PATHS = (
     ("/.git/config",          "Git仓库泄露(.git)",       _chk_git),
     ("/.svn/entries",         "SVN仓库泄露(.svn)",       _chk_svn),
@@ -3507,6 +3629,40 @@ SENSITIVE_PATHS = (
     ("/backup.zip",           "站点备份文件(backup.zip)", _chk_zip),
     ("/site.zip",             "站点备份文件(site.zip)",   _chk_zip),
     ("/web.rar",              "站点备份文件(web.rar)",    _chk_rar),
+    # ---- 敏感文件扩展（实测需求：文档/数据库/编辑器备份/多种压缩格式）----
+    ("/backup.rar",           "备份文件(backup.rar)",     _chk_rar),
+    ("/backup.tar.gz",        "备份文件(backup.tar.gz)",  _chk_targz),
+    ("/bak.zip",              "备份文件(bak.zip)",        _chk_zip),
+    ("/data.zip",             "备份文件(data.zip)",       _chk_zip),
+    ("/web.rar.bak",          "备份残留(web.rar.bak)",    _chk_rar),
+    ("/web.config.bak",       "配置备份(web.config.bak)", _chk_bak),
+    ("/web.config.bak_",      "配置备份(web.config.bak_)", _chk_bak),
+    ("/config.php.bak",       "配置备份(config.php.bak)", _chk_bak),
+    ("/config.ini.bak",       "配置备份(config.ini.bak)", _chk_bak),
+    ("/database.sql",         "数据库导出(database.sql)", _chk_sql),
+    ("/dump.sql",             "数据库导出(dump.sql)",     _chk_sql),
+    ("/db.sql",               "数据库导出(db.sql)",       _chk_sql),
+    ("/sql/backup.sql",       "数据库备份(sql/backup.sql)", _chk_sql),
+    ("/backup.sql",           "数据库备份(backup.sql)",   _chk_sql),
+    ("/backup.sql.gz",        "数据库备份(backup.sql.gz)", _chk_gz),
+    ("/db.sqlite",            "SQLite数据库暴露(db.sqlite)", _chk_mdb),
+    ("/database.sqlite",      "SQLite数据库暴露(database.sqlite)", _chk_mdb),
+    ("/database.mdb",         "Access数据库暴露(database.mdb)", _chk_mdb),
+    ("/dump.rdb",             "Redis持久化文件暴露(dump.rdb)", _chk_dump),
+    ("/index.php.bak",        "编辑器残留(index.php.bak)", _chk_bak),
+    ("/index.php~",           "编辑器残留(index.php~)",   _chk_bak),
+    ("/.index.php.swp",       "编辑器残留(.index.php.swp)", _chk_bak),
+    ("/.index.php.swo",       "编辑器残留(.index.php.swo)", _chk_bak),
+    ("/.bash_history",        "历史命令泄露(.bash_history)", _chk_bak),
+    ("/.htaccess.bak",        "配置备份(.htaccess.bak)",  _chk_bak),
+    ("/wp-config.php.bak",    "WP配置备份(wp-config.php.bak)", _chk_bak),
+    ("/upload.zip",           "上传目录打包(upload.zip)", _chk_zip),
+    ("/uploads.zip",          "上传目录打包(uploads.zip)", _chk_zip),
+    ("/template.rar",         "模板打包(template.rar)",   _chk_rar),
+    ("/old/",                 "旧站目录(old/)",           _chk_dirlist),
+    ("/test/",                "测试目录(test/)",          _chk_dirlist),
+    ("/bak/",                 "备份目录(bak/)",           _chk_dirlist),
+    ("/backup/",              "备份目录(backup/)",        _chk_dirlist),
 )
 
 
@@ -3583,6 +3739,7 @@ class Engine(object):
         self.ext_detected = set()       # 本机检测到的外部工具（含本轮未调用的）
         self._rdap_cache = {}           # 根域 -> RDAP 结果
         self._dns_candidates = []       # MX/SPF 派生的候选 [(host, source)]
+        self._ip_neighbors = []         # 同 IP 邻居线索 [(host, ip, src)]（验证后才入台账）
         self.asn_netblocks = set()      # 目标 ASN 宣告的前缀（报告用）
         self.asn_owned_ips = set()      # 与主体名互证通过的自有 ASN IP
         self.intl_mode = any(_is_ascii_name(n) and not re.search(r"[一-龥]", n or "")
@@ -4497,27 +4654,40 @@ class Engine(object):
                     log("  IP归属与主体名称吻合，加入锚点: %s | %s" % (org, asn), "+")
                 else:
                     log("  归属（仅记录，不进锚点）: %s | %s" % (org, asn))
+            # 同 IP 反查的邻居域名：**默认只记为线索，不再自动生成资产**。
+            # 共享主机/云虚拟机上同 IP 的邻居多半是其他租户（实测医院类目标
+            # 存疑清单大部分是这类噪音）；只有邻居域名经页面证据验证后
+            # （_add_verified_domain / 互证流程）才会成为资产。
             rev = reverse_ip(ip)
             if rev:
-                log("  反查域名 %d 个" % len(rev), "+")
+                log("  反查域名 %d 个（仅线索，需验证后才入台账）" % len(rev), "+")
             for h in rev:
-                a = self.add_asset(h, None, None, source="reverse-ip:%s" % ip)
-                a.ip = ip
-            # RapidDNS 同 IP 反查（hackertarget 反查的互补源，含历史解析）
+                r = root_domain(h)
+                if (not r or r in SEARCH_JUNK_ROOTS or r in PAGE_JUNK_ROOTS
+                        or r in self.domains):
+                    continue
+                self._ip_neighbors.append((h, ip, "reverse-ip"))
+            # RapidDNS 同 IP 反查（hackertarget 互补源）：同样只记线索不生成资产
             same = rapiddns_sameip(ip)
             if same:
-                log("  RapidDNS同IP 得到 %d 个域名" % len(same), "+")
+                log("  RapidDNS同IP 得到 %d 个域名（仅线索）" % len(same), "+")
                 for h in same:
-                    a = self.add_asset(h, None, None, source="rapiddns:sameip:%s" % ip)
-                    a.ip = ip
+                    r = root_domain(h)
+                    if (not r or r in SEARCH_JUNK_ROOTS or r in PAGE_JUNK_ROOTS
+                            or r in self.domains):
+                        continue
+                    self._ip_neighbors.append((h, ip, "rapiddns"))
             # Shodan InternetDB 免费情报：历史扫描的端口/主机名/CPE/CVE（无 Key）
             idb = shodan_internetdb(ip)
             if idb:
                 for h in idb.get("hostnames", []) or []:
                     h = str(h).strip().lower().rstrip(".")
                     if h and h not in self.sub_map:
-                        self.sub_map[h] = ip
-                        self.add_asset(h, None, None, source="inetdb:%s" % ip, ip=ip)
+                        r = root_domain(h)
+                        if (not r or r in SEARCH_JUNK_ROOTS
+                                or r in PAGE_JUNK_ROOTS or r in self.domains):
+                            continue
+                        self._ip_neighbors.append((h, ip, "inetdb"))
                 for p in idb.get("ports", []) or []:
                     scheme = "https" if p in (443, 8443, 9443) else "http"
                     self.add_asset(ip, p,
@@ -4667,6 +4837,27 @@ class Engine(object):
                     if banner:
                         a.tech = (a.tech + "," if a.tech else "") + banner[:60]
                         log("  %s:%d Banner: %s" % (ip, p, banner[:80]))
+
+        # UDP 服务探测（显式 --udp；只报"有响应"的服务，无响应≠关闭不记录）
+        udp_ports = getattr(self.args, "udp", False)
+        if udp_ports:
+            up = set(getattr(self.args, "udp_ports", None)
+                     or (53, 123, 161, 137, 1900, 5353, 69, 5060))
+            log("UDP 探测: %d 个 IP × 常见 UDP 端口 %s（无响应≠关闭，只报有响应）"
+                % (len(ips), sorted(up)), "#")
+            found = 0
+            for ip in sorted(ips):
+                for p in sorted(up):
+                    if _stopped():
+                        break
+                    label = udp_probe(ip, p, timeout=scan_timeout)
+                    if label:
+                        found += 1
+                        a = self.add_asset(ip, p, None, source="scan:udp", ip=ip)
+                        a.tech = (a.tech + "," if a.tech else "") + "UDP:" + label
+                        log("  %s/udp%d: %s" % (ip, p, label), "!")
+            if not found:
+                log("UDP 探测: 无响应服务（不等于关闭）")
 
         # Web 探测
         self.probe_all_web()
@@ -5536,6 +5727,49 @@ class Engine(object):
             except Exception:
                 pass
 
+    def verify_ip_neighbors(self, limit=30):
+        """验证同 IP 邻居域名（reverse-ip/RapidDNS/InternetDB 线索）。
+
+        共享主机/云虚拟机上同 IP 的邻居大概率是其他租户（统一管理托管的
+        少数单位除外），**必须页面证据互证通过才入台账**——证据与邻居
+        验证一致时以来源标记 `ip-neighbor:<host>` 记录，方便人工复核时
+        知道"它是同 IP 但也过了页面证据"。
+        """
+        if not getattr(self, "_ip_neighbors", []):
+            return
+        if getattr(self.args, "no_probe", False):
+            log("同 IP 邻居线索 %d 个：纯被动模式不验证，仅保留在报告中"
+                % len(self._ip_neighbors), "!")
+            # 纯被动：落成风险线索供人工翻，不生成资产
+            for h, ip, src in self._ip_neighbors[:50]:
+                if len(self.risk_hints) < 300:
+                    self.risk_hints.append(
+                        ("同IP邻居(%s @ %s)" % (src, ip),
+                         "http://%s  — 同服务器托管，需人工判断归属" % h))
+            return
+        name = ((self.names or sorted(self.anchor["orgs"]) or [""])[0])
+        seen = set()
+        passed = skipped = 0
+        for host, ip, src in self._ip_neighbors:
+            if passed >= limit:
+                break
+            if host in seen or host in self.domains:
+                continue
+            seen.add(host)
+            try:
+                if self._verify_candidate_domain(name, host):
+                    a = self.add_asset(host, None, None,
+                                       source="ip-neighbor:%s@%s" % (src, ip))
+                    a.ip = ip
+                    passed += 1
+                    log("同IP邻居验证通过(%s): %s" % (src, host), "+")
+                else:
+                    skipped += 1
+            except Exception:
+                pass
+        if skipped:
+            log("同IP邻居 %d 个未通过互证（共享主机邻居，不进台账）" % skipped)
+
     def expand_identity_pivots(self, max_queries=4, max_certs=2):
         """用统计 ID / 验证令牌 / 证书 SAN 兄弟域做归属扩展。
 
@@ -5766,6 +6000,14 @@ class Engine(object):
                      lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
                     ("GitHub代码泄露", 'site:github.com "%s"' % d,
                      lambda u: "github.com" in _url_host(u)),
+                    # 敏感文档挖掘（被动：搜索引擎已收录的 pdf/doc/xls 常含
+                    # 内部通讯录/表单/报告；zip/rar/sql 是被搜索引擎误收录的备份）
+                    ("敏感文档(搜索引擎已收录)",
+                     'site:%s (filetype:pdf OR filetype:doc OR filetype:docx OR filetype:xls OR filetype:xlsx)' % d,
+                     lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
+                    ("疑似泄露文件(搜索引擎已收录)",
+                     'site:%s (filetype:zip OR filetype:rar OR filetype:sql OR filetype:bak OR filetype:swp)' % d,
+                     lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
             ):
                 time.sleep(0.8)   # 引擎节奏
                 n0 = len(self.risk_hints)
@@ -5848,6 +6090,42 @@ class Engine(object):
                     self._ref_candidates.append(m.group(1))
         if self.apps:
             log("移动端 APP 发现: %d 个（清单见报告）" % len(self.apps), "+")
+        # ---- 安卓商店/APP/小程序网页痕迹（搜索引擎收录页，被动零触碰）----
+        # 医院等单位的安卓 APP 不上 App Store；微信不公开小程序枚举接口。
+        # 但应用市场网页版（酷安/豌豆荚/华为/小米）与 mp.weixin.qq.com 文章页
+        # 常被搜索引擎收录——挖这些页面的正文域名作为候选，页面本身列风险线索。
+        hints0 = len(self.risk_hints)
+        for name in self.names[:2]:
+            for kind, q in (
+                    ("应用市场收录页",
+                     '%s app 下载 (site:coolapk.com OR site:wandoujia.com '
+                     'OR site:appgallery.huawei.com OR site:app.mi.com)' % name),
+                    ("小程序/公众号页面",
+                     '"%s" 小程序 (site:mp.weixin.qq.com OR site:weixin.qq.com)' % name),
+            ):
+                time.sleep(0.8)
+                try:
+                    arts = weixin_article_domains(name, max_articles=2) \
+                        if kind.startswith("小程序") else []
+                    for u in bing_dork_urls(q):
+                        if len(self.risk_hints) < 200:
+                            self.risk_hints.append(("新媒体痕迹｜" + kind, u))
+                except Exception:
+                    continue
+                # 市场页/文章页正文里的官网域名反挖（市场站自己的域会被过滤）
+                for root in arts:
+                    if root in self.domains:
+                        continue
+                    try:
+                        if self._verify_candidate_domain(name, root):
+                            log("  新媒体关联域名验证通过(%s): %s"
+                                % (kind, root), "+")
+                    except Exception:
+                        pass
+        added = sum(1 for k, _ in self.risk_hints[hints0:]
+                    if "新媒体痕迹" in k)
+        if added:
+            log("新媒体痕迹检索: %d 条收录线索（报告「风险线索」节）" % added, "+")
 
     @staticmethod
     def _apply_waf(a, waf):
@@ -7755,6 +8033,10 @@ def build_parser():
                    help="目标 ASN（如 AS12345，可多次）：列出宣告网段，作报告线索")
     p.add_argument("--scan-asn", action="store_true", dest="scan_asn",
                    help="扫描目标自有/指定 ASN 的宣告网段（隐含主动，需授权；上限 4096 IP）")
+    p.add_argument("--udp", action="store_true", default=False,
+                   help="UDP 服务探测（仅 --active 下生效；无响应≠关闭，只报有响应的服务）")
+    p.add_argument("--udp-ports", default="", dest="udp_ports",
+                   help="UDP 端口列表（逗号/范围），默认 DNS/NTP/SNMP/NetBIOS/SSDP/mDNS/TFTP/SIP")
     p.add_argument("--watch", type=int, default=0, metavar="MIN",
                    help="持续监控：每 N 分钟重扫一次并对比基线（Ctrl+C 停止）")
     p.add_argument("--tasks", default="", metavar="FILE",
@@ -7952,6 +8234,10 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True):
             eng.expand_identity_pivots()
             progress(46, "关联扩展（证书O=精确反查）")
             eng.expand_related_assets()
+        # 同 IP 邻居验证：共享主机邻居必须页面互证才入台账（实测降噪关键）
+        if not _stopped() and not fast:
+            progress(47, "同IP邻居验证")
+            eng.verify_ip_neighbors()
         if getattr(args, "scan_asn", False):
             progress(47, "ASN 网段扩展")
             asns = set(getattr(args, "asn", None) or []) | set(eng.anchor["asns"])
@@ -8626,6 +8912,13 @@ def main():
             return 1
     if args.cscan:
         args.active = True
+    if getattr(args, "udp", False):
+        if not args.active:
+            log("--udp 仅在主动扫描（--active）下生效，本次忽略。", "!")
+            args.udp = False
+        else:
+            args.udp_ports = parse_ports(getattr(args, "udp_ports", "") or "") \
+                or None
 
     watch = max(0, int(getattr(args, "watch", 0) or 0))
     round_no = 0

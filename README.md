@@ -8,7 +8,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D4.svg)](#)
-[![Version](https://img.shields.io/badge/version-0.18.1-22d3ee.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.19.0-22d3ee.svg)](CHANGELOG.md)
 
 <p align="center"><img src="docs/social-preview.png" alt="CyberCensus - Find every exposed asset. Prove every attribution." width="900"></p>
 
@@ -166,7 +166,7 @@ pyinstaller --onefile --windowed --name CyberCensus --collect-all customtkinter 
 | 证书/被动子域 | crt.sh、CertSpotter、RapidDNS、hackertarget、urlscan、OTX、Wayback | 开 | 无法单独关闭，失败自动跳过 |
 | 搜索引擎子域 | Bing `site:域名` 找已收录子域 | 开 | — |
 | DNS 小字典 | 45 个常见子域（www/oa/vpn/api…）只做解析 | 开 | `--no-brute` 关闭 |
-| 同 IP 反查 | 已知 IP 的邻居域名（含历史解析） | 开 | — |
+| 同 IP 反查 | 已知 IP 的邻居域名（含历史解析）——**仅作线索，必须页面证据互证通过才入台账**（共享主机/云虚拟机上的邻居大概率是其他租户，不再直接生成"存疑"资产） | 开 | 验证通过后来源标记 `ip-neighbor`；纯被动模式落「风险线索」不生成资产 |
 | Shodan InternetDB | 免费查 IP 历史开放端口、主机名、CPE、CVE 记录 | 开 | 无数据自动跳过 |
 | 备案号反查 | 用备案号搜出页脚印同一备案号的站点（A 级证据） | 开 | 拿到备案号才触发 |
 | 信用代码反查 | GB32100 校验 + 搜“提到该代码的站点” | 开 | 提取到代码才触发 |
@@ -199,7 +199,7 @@ pyinstaller --onefile --windowed --name CyberCensus --collect-all customtkinter 
 |------|------|------|
 | 端口扫描 | TOP100 / TOP1000 / TOP10000 / 自定义端口 / 端口字典 / 全端口，socket 连接 | `--active` |
 | HTTP 探测 | 标题、服务器、指纹、备案号、统计 ID、favicon、证书 O= | 标准模式探测锚点；active 探测存活端口 |
-| 敏感路径 | 18 条高信噪比规则：`.git`/`.env`/Actuator/Swagger/Druid/phpinfo/备份包…每条都做内容验证 | active 默认开；`--sensitive`；`--no-sensitive` |
+| 敏感路径与文件 | 60+ 条高信噪比规则：`.git`/`.env`/Actuator/Swagger/Druid/phpinfo；**备份文件**（zip/rar/tar.gz/7z/bak/old）、**数据库导出**（sql/dump/sqlite/mdb/rdb）、**编辑器残留**（swp/swo/`~`/`.bak`）、**目录列表**（old//test//bak//backup/）…每条都按魔数/特征串做内容验证 | active 默认开；`--sensitive`；`--no-sensitive` |
 | 路径 / 接口线索 | robots.txt、sitemap.xml、前端 JS 路径、Wayback 路径 | 默认开；`--no-paths`/`--path-limit` |
 | Banner 抓取 | SSH/FTP/MySQL/Redis/Mongo/ES/Docker/Memcached 版本横幅 | 端口开放时 |
 | WAF 识别 | 14 种响应头/响应体特征 | 探测页面时 |
@@ -606,7 +606,7 @@ python cybercensus.py -n "某单位" --scope-file scope.txt --only-scope
   ├─ 阶段3  主动（仅 --active / --probe-found / --verify）
   │    · 端口扫描（socket，可控速率）+ Banner 抓取
   │    · HTTP 探测：标题 / 服务器 / 指纹 / 备案号 / 统计ID / favicon / 证书 / WAF
-  │    · 敏感路径（18 条，内容验证）；robots/sitemap/JS 路径线索
+  │    · 敏感路径与文件（60+ 条，内容验证）；robots/sitemap/JS 路径线索
   │    · C 段扩展（--cscan）
   │
   ├─ 阶段4  证据分级 → 确认 / 疑似 / 剔除
@@ -718,13 +718,13 @@ trackings, registry_ids, asn, asn_org, verify_tokens, cloud
 8. **Hunter 单页取 100 条**（原 10 条）：限速 2 秒/次不变，取数效率 ×10，单查询配额口径以平台实际计费为准。
 9. **名称模式官网自举（无需任何平台 Key）**：只给单位名称时，先用 cn.bing.com 搜索单位名提取候选域名（自动排除搜索引擎/医疗目录/百科企查等聚合站），再逐个探测首页并用**页面标题 / 证书 O= 与主体名互证**过滤——验证通过的域名（主机名+根域名）才进入锚点流，目录站和政府门户等误留候选在验证环节被拦截；**根域名一并入锚点**，子域枚举按根域查更全。纯被动模式（`--no-probe`）不探测候选首页（不触碰目标），候选域名以**未验证弱锚点**加入——结果只进"疑似"，不会污染"确认"。可用 `--no-discover` 显式关闭。
 10. **输出格式可选**：`--formats md,csv,html,json,txt,docx,pdf` 选择输出哪些格式（CLI 默认 md,csv,html）；界面「生成报告」对话框有七个开关（默认 网页HTML + 可读MD + 台账CSV；PDF/Word/TXT/JSON 按需勾选）。PDF 由本机 Edge/Chrome 无头打印 HTML 生成，没有浏览器时会明确提示并保留其它格式。
-11. **敏感路径探测（授权渗透信息收集）**：对存活 Web 资产探测 `.git`/`.env`/`.svn`、Spring Actuator（含 heapdump）、Swagger 文档、Druid 监控台、phpinfo、站点备份包（web.zip 等）共 18 条高信噪比规则——**每条都做内容验证**（魔数/特征串），全站自定义 404 不会误报。主动模式默认开启，`--sensitive` 可在复核模式显式开启，`--no-sensitive` 强制关闭；结果挂资产的 `findings` 字段，报告单列"⚠️ 敏感路径发现"节，不参与归属分级。
+11. **敏感路径与敏感文件探测（授权渗透信息收集）**：对存活 Web 资产探测 60+ 条高信噪比规则——`.git`/`.env`/`.svn`、Spring Actuator（含 heapdump）、Swagger 文档、Druid 监控台、phpinfo；**站点备份**（web/www/backup/site 的 zip/rar/tar.gz + 域名同名备份包）、**数据库导出**（database.sql/dump.sql/db.sql/backup.sql[.gz]/SQLite/Access/Redis dump.rdb）、**编辑器残留**（.bak/.swp/.swo/`~`/.htaccess.bak/wp-config.php.bak）、**目录列表**（old//test//bak//backup/ 的 autoindex 页）——**每条都按魔数/特征串做内容验证**（zip 的 PK 魔数且含 word/xl 前缀才算文档、SQL 要见 CREATE TABLE、备份目录要见 "Index of /"），全站自定义 404 不会误报。主动模式默认开启，`--sensitive` 可在复核模式显式开启，`--no-sensitive` 强制关闭；结果挂资产的 `findings` 字段，报告单列"⚠️ 敏感路径发现"节，不参与归属分级。**被动侧配套**：搜索引擎 `filetype:` dork 挖已收录的 pdf/doc/docx/xls/xlsx（内部通讯录/表单）与 zip/rar/sql/bak/swp（被误收录的泄露文件），命中列「风险线索」。
 12. **增量监控（基线对比）**：每轮扫描在输出目录留 `baseline.json` 资产指纹基线；下轮自动对比——**新增资产/新敏感发现/分级变化/已下线**逐条告警（日志+报告"增量对比"节）。定期对同一目标重跑即可实现 ARL 式巡航：新上线的业务和新增泄露会自动高亮。
 13. **UA 轮换 + 探测节奏**：探测目标时从 8 种主流浏览器 UA 中随机轮换（降低按单一 UA 拉黑的概率）；`--probe-interval N` 设置全局请求间隔（默认 0 不限流，建议 0.1~0.5）。授权测试的正确姿势仍是向甲方申请 WAF 白名单——节奏控制是"礼貌探测"，不是规避手段。
 14. **本地被动源对无 Key 场景的覆盖有限**：crt.sh / hackertarget / rapiddns 这类免费源对小单位（只有一个站）能找到的就是主站本身——想拿全暴露面（历史资产、非标端口、IP 段），需要配置平台 Key（FOFA 等四家），这是数据源的差距，不是工具 bug。
 15. **扩展被动源（全部免费、无 Key、不触碰目标，移植自 subfinder/OneForAll 源码清单）**：crt.sh + **CertSpotter**（CT 日志互补，能挖到 crt.sh 漏掉的证书）、Wayback 历史快照、AlienVault OTX 被动 DNS、urlscan.io 历史扫描、搜索引擎 `site:` 语法——**8 个源并行聚合**（互不阻塞，任一失败不影响整体）。
 15a. **Shodan InternetDB 免费情报**：对 输入IP+锚点IP 查历史扫描数据——**开放端口**（被动端口测绘，非实时需人工复核）、**主机名**（反挖子域）、**CPE 指纹**、**CVE 漏洞记录**（日志红色告警，存入 ip_notes）。该 IP 无数据自动跳过。
-15b. **RapidDNS 同 IP 反查**：hackertarget 反查的互补源（含历史解析）——同 IP 邻居域名全部落"疑似"（C 级证据），人工核实剔除邻居。
+15b. **RapidDNS 同 IP 反查（v0.19.0 起降为线索）**：hackertarget 反查的互补源（含历史解析）——**同 IP 邻居不再直接生成资产**。共享主机/云虚拟机上同 IP 的邻居大概率是其他租户（实测医院类目标"存疑"清单大部分是这类噪音），v0.19.0 起邻居域名必须**页面证据互证通过**才入台账（来源标记 `ip-neighbor:<源>@<ip>`，人工复核时可见"同 IP 但也过了页面证据"）；未通过互证的不出现在台账，纯被动模式落报告「风险线索」节供人工翻。
 16. **搜索引擎备案号反查（无 Key 的 A 级证据通道）**：拿到锚点备案号后，用搜索引擎搜这个备案号，找到所有页脚印着同一备案号的站点——对应方法论文档"备案号是最强反查钥匙"，误报极低；证据标签为 `A|搜索引擎备案号命中`（来源 `search:beian`），报告中标注来源。
 17. **统一社会信用代码证据线（文档 7.2 的 A 级）**：三个来源自动提取——官网自举的搜索摘要、探测首页时的页脚正文、锚点探测页面；代码经 **GB 32100 校验码验证**（正则命中的字符串必须通过校验才算真代码，误报近零）；拿到代码后自动反查"提到该代码的站点"并逐个探测确认，`A|页面含统一社会信用代码` 参与确认判定。工商聚合站（爱企查/天眼查）页面全部 JS 渲染无法免登录自动抓取——信用代码经搜索引擎摘要间接获取，覆盖取决于单位收录情况。
 18. **搜索引擎风险情报（dork）**：对主体域名自动跑 `site:域名 inurl:admin/login`（已收录的后台入口）和 `site:github.com 域名`（代码泄露线索）——结果**逐条校验归属**（搜索引擎会漏进无关域名的"相关推荐"，全部滤掉），只列线索不作为资产，报告"风险线索"节给出人工排查方向。查询走第三方引擎不触碰目标；无命中 = 未发现已收录的泄露（正常现象）。
@@ -784,6 +784,9 @@ trackings, registry_ids, asn, asn_org, verify_tokens, cloud
 39. **IPv6 被动资产收集**：DNS 查询含 AAAA 记录；SPF `ip6:` 授权地址收集；存活资产探测后自动解析 AAAA 存入 `ipv6` 字段（CSV 独立列、JSON `ipv6_prefixes` 汇总）。v6 网段无法扫描（一个 /64 是 2^64），全部走被动痕迹收集——v6 资产进台账但不参与主动探测。
 40. **证据链结构化导出（STIX 风格 JSONL）**：选 `json` 格式时同时输出 `cybercensus_时间戳_stix.jsonl`，每行一个对象：证据解析成 `{type, weight(A/B/C), value}`（19 种稳定类型码：beian-match / cert-org-match / footer-authority-match / email-match / human-review…）、STIX 2.1 `pattern`（domain-name/ipv4-addr 可检测表达式）、`belongs-to` relationship 与强度标注（strong/medium/weak）。确认资产直接喂 SIEM 当高置信 IOC，消费端规范见 [`docs/plugin-dev.md`](docs/plugin-dev.md) 第 4 节。
 41. **应用内检查更新**：左侧栏「⟳ 检查更新」拉取 GitHub/GitCode 最新 Release 对比当前版本；发现新版显示发行说明全文并支持**一键下载 Win64 完整包**（GitHub/GitCode 双镜像，单个镜像失败自动切换，带下载进度条），完成后可从资源管理器定位文件。启动 5 秒后也静默检查一次，有新版才在日志提示；无网/限流完全静默不打扰。
+42. **同 IP 邻居降级为线索（误报治理，v0.19.0）**：reverse-ip / RapidDNS / Shodan InternetDB 反查出的同 IP 邻居域名**不再直接生成资产**。部署在同一服务器上的站点可能是云厂商共享主机、其他租户或同机房无关业务（为统一管理放在一起的除外），"同 IP"本身不构成归属证据。邻居域名必须经页面证据互证（标题/证书 O=/信用代码/页脚单位）才入台账；纯被动模式落「风险线索」供人工翻。实测东莞市妇幼保健院类目标：存疑清单里大量"同 IP 邻居"噪音由此消除。
+43. **UDP 服务探测（`--udp`，仅主动）**：默认关。对常见 UDP 端口（DNS 53 / NTP 123 / SNMP 161 / NetBIOS 137 / SSDP 1900 / mDNS 5353 / TFTP 69 / SIP 5060）发最小协议探测包（version.bind / NTP client / SNMP GET sysDescr / M-SEARCH 等）。**UDP 无响应≠关闭**（防火墙丢包与服务静默无法区分），所以只把"有响应"的端口作为发现结果，响应内容解析成标签（SNMP 非 public community 提示、SSDP SERVER 头、DNS version.bind 值）。可用 `--udp-ports` 自定义端口。GUI「高级参数 → UDP探测(仅主动)」。
+44. **新媒体痕迹检索（公众号/小程序/安卓 APP，被动零触碰）**：微信不公开公众号/小程序枚举接口、医院类安卓 APP 通常不上 App Store——这些是数据源边界，不是工具 bug。v0.19.0 起补了一条**网页痕迹通道**：多引擎搜"单位名 + 小程序 / app 下载"限定在 mp.weixin.qq.com / 酷安 / 豌豆荚 / 华为 / 小米应用市场收录页，命中的市场页/文章页列入报告「风险线索」（含小程序提及），文章页正文域名反挖并互证后入锚点。`--no-apps` 可关。诚实边界：无法枚举小程序列表本身，只能挖公开提及。
 
 ## 平台配额与频率（重要）
 
