@@ -30,8 +30,8 @@ gui = _load_gui()
 class TestParseTargets(unittest.TestCase):
     def test_mixed_input(self):
         names, domains, ips, errors = gui.parse_targets(
-            "某某市人民医院 xx.gov.cn 1.2.3.4, 1.2.3.0/24")
-        self.assertEqual(names, ["某某市人民医院"])
+            "某市某机构 xx.gov.cn 1.2.3.4, 1.2.3.0/24")
+        self.assertEqual(names, ["某市某机构"])
         self.assertEqual(domains, {"xx.gov.cn"})
         self.assertIn("1.2.3.4", ips)
         self.assertIn("1.2.3.1", ips)

@@ -208,7 +208,7 @@ def build_queries(domains, beians, orgs, ips, cidrs=None, keywords=(),
                   analytics=(), icon_hashes=()):
     """生成高精度查询计划。顺序：强证据优先。
 
-    keywords 是可选的 title/body 关键词查询（如"某某移动"这种
+    keywords 是可选的 title/body 关键词查询（如"某区移动"这种
     平台内容检索场景）——结果只作为 C 级线索。
     analytics：页面统计/像素 ID（GA4/GTM/Meta 等）→ body 查询，B 级。
     icon_hashes：favicon 的 mmh3 哈希 → FOFA icon_hash 查询，B 级。
@@ -909,7 +909,7 @@ def run(providers, queries, pages=1, limit=0, debug=False, log=print):
 # ----------------------------------------------------------------------------
 def _selftest():
     qs = build_queries(["example.com"], ["京ICP备12345678号"],
-                       ["某某市人民政府"], ["1.2.3.4"], ["1.2.3.0/24"],
+                       ["某市某机关单位"], ["1.2.3.4"], ["1.2.3.0/24"],
                        analytics=["G-ABC123"], icon_hashes=["123456789"])
     print("统一查询计划:")
     for q in qs:

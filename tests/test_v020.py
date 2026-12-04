@@ -79,31 +79,31 @@ class TestScopeCheck(unittest.TestCase):
         p = os.path.join(tmp, "list.txt")
         with open(p, "w", encoding="utf-8") as f:
             f.write("# 注释行\n"
-                    "https://www.dg.gov.cn\n"
-                    "oa.example.com\n"
+                    "https://www.org.gov.cn\n"
+                    "oa.orgunit.com\n"
                     "unrelated.example.org\n")
         return argparse.Namespace(scope_file=p, scope=[], out=tmp)
 
     def test_classify_uses_anchor_domains_not_the_list(self):
         # 关键：基准是锚点域名（公司资产），不是清单自身
         with tempfile.TemporaryDirectory() as td:
-            path = cc.run_scope_check(self._args(td), domains=["dg.gov.cn"])
+            path = cc.run_scope_check(self._args(td), domains=["org.gov.cn"])
             with open(path, encoding="utf-8-sig") as f:
                 lines = [l.rstrip("\n") for l in f]
         self.assertEqual(len(lines), 4)   # 表头 + 3 行
-        self.assertIn("www.dg.gov.cn,,范围内,是", lines[1])
+        self.assertIn("www.org.gov.cn,,范围内,是", lines[1])
         self.assertIn("unrelated.example.org,,无关,否", lines[3])
-        # oa.example.com 与基准 dg.gov.cn 不同域 → 无关（即使它在清单里）
-        self.assertIn("oa.example.com,,无关,否", lines[2])
+        # oa.orgunit.com 与基准 org.gov.cn 不同域 → 无关（即使它在清单里）
+        self.assertIn("oa.orgunit.com,,无关,否", lines[2])
 
     def test_similar_same_registrable(self):
         with tempfile.TemporaryDirectory() as td:
             p = os.path.join(td, "l.txt")
             with open(p, "w", encoding="utf-8") as f:
-                f.write("api.dg.gov.cn\n")   # 同可注册域 = 相似
+                f.write("api.org.gov.cn\n")   # 同可注册域 = 相似
             path = cc.run_scope_check(
                 argparse.Namespace(scope_file=p, scope=[], out=td),
-                domains=["www.dg.gov.cn"])
+                domains=["www.org.gov.cn"])
             with open(path, encoding="utf-8-sig") as f:
                 content = f.read()
         self.assertIn("相似", content)
@@ -117,7 +117,7 @@ class TestScopeCheck(unittest.TestCase):
     def test_no_list_raises(self):
         args = argparse.Namespace(scope_file="", scope=[], out="x")
         with self.assertRaises(ValueError):
-            cc.run_scope_check(args, domains=["dg.gov.cn"])
+            cc.run_scope_check(args, domains=["org.gov.cn"])
 
 
 class TestNewSubdomainSources(unittest.TestCase):
