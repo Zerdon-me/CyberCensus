@@ -54,7 +54,7 @@ except Exception:          # 单文件运行/裁剪包时退化为内置小表
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-__version__ = "0.20.1"
+__version__ = "0.20.2"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -4747,6 +4747,7 @@ class Engine(object):
         # 无平台 Key 时唯一的 A 级证据来源；对疑似候选交由 evaluate 的备案号
         # 主号比较把关（垃圾值提取不出主号不会命中）。
         for b in sorted(set(self.anchor["beian"])):
+            progress(33, "备案号反查：%s" % b)
             hosts = bing_beian_search(b)
             if hosts:
                 log("备案号反查(%s): 搜索引擎命中 %d 个站点" % (b, len(hosts)), "+")
@@ -4768,6 +4769,7 @@ class Engine(object):
         for b in sorted(self._beian_candidates):
             if b in self.anchor["beian"]:
                 continue
+            progress(33, "备案号候选自验证：%s" % b)
             hosts = bing_beian_search(b)
             if _hosts_known(hosts):
                 self.anchor["beian"].add(b)
@@ -4783,6 +4785,7 @@ class Engine(object):
         for code in sorted(self._code_candidates):
             if code in self.anchor["credit_codes"]:
                 continue
+            progress(34, "信用代码候选自验证")
             hosts = bing_exact_hosts('"%s"' % code)[:5]
             if _hosts_known(hosts):
                 self.anchor["credit_codes"].add(code)
@@ -4793,6 +4796,7 @@ class Engine(object):
         # 统一社会信用代码反查（A 级证据，无 Key 通道）：锚点代码 → 搜索引擎
         # 找提到该代码的站点 → 探测首页确认页面真的含此代码 → 入正式锚点
         for code in sorted(set(self.anchor["credit_codes"])):
+            progress(34, "信用代码反查")
             hosts = bing_exact_hosts('"%s"' % code)[:5]
             if not hosts:
                 continue
@@ -4800,6 +4804,7 @@ class Engine(object):
             for h in hosts:
                 if h in self.domains:
                     continue
+                progress(34, "信用代码验证：%s" % h)
                 for scheme, port in (("https", 443), ("http", 80)):
                     info = http_probe(h, port, scheme, timeout=self.args.timeout)
                     if info.get("status") in ("", None):
