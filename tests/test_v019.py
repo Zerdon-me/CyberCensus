@@ -80,7 +80,7 @@ class TestIpNeighborVerify(unittest.TestCase):
         import argparse
         eng = cc.Engine.__new__(cc.Engine)   # 跳过 __init__ 重量级准备
         eng.args = argparse.Namespace(no_probe=not probe, threads=5)
-        eng.names = ["东莞市妇幼保健院"]
+        eng.names = ["某目标单位"]
         eng.anchor = {"orgs": set(), "domains": set(), "ips": set(),
                       "weak_domains": set(), "asns": set()}
         eng.domains = set()

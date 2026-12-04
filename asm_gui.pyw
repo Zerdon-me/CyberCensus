@@ -201,7 +201,7 @@ I18N = {
             "Turbo mode: skip slow stages, shorter timeouts, higher concurrency (coverage drops)",
         "采集路径线索：robots.txt / sitemap.xml / 前端 JS API（主动 GET）":
             "Path hints: robots.txt / sitemap.xml / JS APIs (active GET)",
-        "平台关键词检索：title/body 搜短名（如“双流移动”，仅疑似线索）":
+        "平台关键词检索：title/body 搜短名（如“某区移动”，仅疑似线索）":
             "Platform keyword search for short names (suspected leads only)",
         "目标 ASN": "Target ASN",
         "AS12345（可多个，逗号分隔）；只列宣告网段作线索":
@@ -1737,7 +1737,7 @@ class App(ctk.CTk):
                              padx=(14, 0), pady=(0, 4))
 
         self.var_pkw = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("平台关键词检索：title/body 搜短名（如“双流移动”，仅疑似线索）"),
+        ctk.CTkSwitch(f, text=tr("平台关键词检索：title/body 搜短名（如“某区移动”，仅疑似线索）"),
                       variable=self.var_pkw, progress_color=ORANGE
                       ).grid(row=9, column=0, columnspan=6, sticky="w",
                              padx=(14, 0), pady=(0, 6))
@@ -3340,7 +3340,12 @@ class App(ctk.CTk):
             running = self._worker and self._worker.is_alive()
             if (running and self._last_prog_time
                     and time.time() - self._last_prog_time > 40):
-                base = self.lbl_progress.cget("text").split(" · 约剩")[0]
+                base = self.lbl_progress.cget("text")
+                # 去掉之前追加的提示后缀，避免每 2 秒重复拼接
+                for suffix in (" · 当前阶段较慢…", " · 估算中…"):
+                    if base.endswith(suffix):
+                        base = base[:-len(suffix)]
+                base = base.split(" · 约剩")[0]
                 self.lbl_progress.configure(
                     text=tr("%s · 当前阶段较慢…") % base, text_color=ORANGE)
             self.after(2000, self._tick_eta)

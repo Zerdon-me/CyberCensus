@@ -11,7 +11,7 @@ cybercensus.py —— CyberCensus：单位名称 / 域名 / IP 的互联网暴�
   4. 结果按 A/B/C 证据分级自动给出 确认 / 疑似 / 存疑。
 
 用法示例：
-  python cybercensus.py -n "某某市人民政府" -d xx.gov.cn
+  python cybercensus.py -n "某市某机关单位" -d xx.gov.cn
   python cybercensus.py -d example.com
   python cybercensus.py --ip 1.2.3.4
   python cybercensus.py -d example.com --active --top 200
@@ -54,7 +54,7 @@ except Exception:          # 单文件运行/裁剪包时退化为内置小表
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-__version__ = "0.20.0"
+__version__ = "0.20.1"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -207,7 +207,7 @@ def _beian_key(s):
 # ----------------------------------------------------------------------------
 _CREDIT_CHARS = "0123456789ABCDEFGHJKLMNPQRTUWXY"
 _CREDIT_WEIGHTS = (1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28)
-# 注：不用 \b——Python3 的 \w 含中文，"莞城91120..." 这种紧邻中文的场景会漏配
+# 注：不用 \b——Python3 的 \w 含中文，"某区91120..." 这种紧邻中文的场景会漏配
 CREDIT_CODE_RE = re.compile(r"(?<![0-9A-HJ-NPQRTUWXY])([0-9A-HJ-NPQRTUWXY]{18})(?![0-9A-HJ-NPQRTUWXY])")
 
 
@@ -253,7 +253,7 @@ def extract_legal_entities(text, brands=(), limit=6):
     """从搜索摘要/工商页提取法人主体名（含分公司）。
 
     以"有限公司/分公司"后缀为锚点向前取名称，能同时拿到
-    "中国移动通信集团四川有限公司"和"…有限公司双流分公司"两个层级；
+    "某集团某省有限公司"和"…有限公司某区分公司"两个层级；
     只保留含指定行业品牌（移动/电信/医院…）的实体。
     """
     out, text = [], text or ""
@@ -292,8 +292,8 @@ def _norm_org(s):
 def _org_match(a, b, min_sub=6):
     """组织名匹配：归一后相等必中；包含仅当短边长度达标。
 
-    短边门槛挡住 "某某市" 这类过短名的裸包含（误报源），
-    同时保留 "某某市数据局" vs "某某市数据局信息中心"（真实下属机构）的命中。
+    短边门槛挡住 "某市" 这类过短名的裸包含（误报源），
+    同时保留 "某市某局" vs "某市某局信息中心"（真实下属机构）的命中。
     """
     na, nb = _norm_org(a), _norm_org(b)
     if not na or not nb:
@@ -307,7 +307,7 @@ def _org_match(a, b, min_sub=6):
 
 
 # 省级行政区 → 域名里常见的拼音缩写 / 全拼（运营商、银行、政府的省级站规律：
-# 四川移动 = sc.10086.cn，广东电信 = gd.189.cn……）
+# 某省运营商 = 某省运营商根域，某省电信 = gd.189.cn……）
 PROVINCE_CODES = {
     "北京": ("bj", "beijing"), "天津": ("tj", "tianjin"), "河北": ("he", "hebei"),
     "山西": ("sx", "shanxi"), "内蒙古": ("nm", "neimenggu", "nmg"),
@@ -331,12 +331,12 @@ _ORG_BOILERPLATE = (
     "中国", "中华", "集团", "省", "市", "自治区",
     "分行", "支行", "营业部", "办事处", "管理局", "委员会",
 )
-# 运营商/金融等行业的第一步就是地域+行业简称（四川移动、四川银行）
+# 运营商/金融等行业的第一步就是地域+行业简称（某省运营商、某省某银行）
 _REGION_ALIAS_KEYS = ("移动", "联通", "电信", "铁塔", "广电", "银行")
 _OPERATOR_KEYS = ("移动", "联通", "电信", "铁塔", "广电")
 
 # 运营商集团官网根域（确定性候选，不依赖搜索引擎返回）
-# 四川移动 → 四川缩写 sc + 10086.cn → sc.10086.cn，再走正常验证
+# 某省运营商 → 四川缩写 sc + 10086.cn → 某省运营商根域，再走正常验证
 OPERATOR_ROOTS = {
     "移动": ("10086.cn",),
     "联通": ("10010.com",),
@@ -364,7 +364,7 @@ _PLACE_STRIP = (
 
 
 def _extract_place(name):
-    """从短名里剥出区县/地名（双流移动 → 双流）。"""
+    """从短名里剥出区县/地名（某区移动 → 某区）。"""
     s = name or ""
     for w in _PLACE_STRIP:
         s = s.replace(w, "")
@@ -373,7 +373,7 @@ def _extract_place(name):
 
 
 def _pinyin_variants(place):
-    """地名 → 拼音全拼/首字母（双流 → shuangliu / sl）；无 pypinyin 时返回空。"""
+    """地名 → 拼音全拼/首字母（某区 → mouqu / sl）；无 pypinyin 时返回空。"""
     if not HAVE_PINYIN or not place:
         return []
     try:
@@ -391,7 +391,7 @@ def _pinyin_variants(place):
 
 
 def _district_candidates(name):
-    """区县级运营商候选：双流电信 → shuangliu.189.cn / sl.189.cn。
+    """区县级运营商候选：某区电信 → mouqu.example-corp.cn / mq.example-corp.cn。
 
     只生成能通过 DNS 解析的候选（避免拿死域名浪费验证请求）；
     仍要经过标题/证书互证，不会直接当资产。
@@ -420,7 +420,7 @@ def _district_candidates(name):
 
 
 def _gov_candidates(name):
-    """省级政府门户确定性候选（四川省人民政府 → www.sc.gov.cn）。
+    """省级政府门户确定性候选（某省某政府单位 → 该省门户域名）。
 
     与运营商知识库同理：搜索被限流时政府类目标也会 0 结果。
     只在名称明确含"政府"时生成，验证仍要求标题/证书与主体名互证。
@@ -435,7 +435,7 @@ def _gov_candidates(name):
     return out
 
 
-# 省份单字简称（川移/蜀移/粤移…）与常见城市简称（蓉移/穗移…）
+# 省份单字简称（简称/别名/粤移…）与常见城市简称（市字头+行业…）
 PROVINCE_CHARS = {
     "京": "北京", "津": "天津", "沪": "上海", "渝": "重庆", "冀": "河北",
     "晋": "山西", "蒙": "内蒙古", "辽": "辽宁", "吉": "吉林", "黑": "黑龙江",
@@ -463,8 +463,8 @@ BRAND_CHARS = {"移": "移动", "联": "联通", "电": "电信", "铁": "铁塔
 def _decode_region_brand(name):
     """从名称（含缩写）解析出 (省份, 城市, 行业牌子)。
 
-    "川移" → ("四川", "", "移动")；"蓉移" → ("四川", "成都", "移动")；
-    "中国移动通信集团四川有限公司" → ("四川", "", "移动")。
+    "简称" → ("四川", "", "移动")；"某市简称" → ("某省", "某市", "某行业")；
+    "某集团某省有限公司" → ("四川", "", "移动")。
     """
     name = name or ""
     prov = next((p for p in PROVINCE_CODES if p in name), "")
@@ -485,8 +485,8 @@ def _decode_region_brand(name):
 def alias_variants(name):
     """自动生成同一主体的常见缩写/展开写法（不依赖模型）。
 
-    四川移动 → 川移 / 川移动 / 移动四川
-    川移 → 四川移动 / 川移动 / 移动四川
+    某省运营商 → 简称 / 简称变体
+    简称 → 某省运营商 / 简称动 / 移动四川
     这些只作为**搜索词**，搜索结果仍走原有候选与互证。
     """
     prov, city, brand = _decode_region_brand(name)
@@ -504,10 +504,10 @@ def alias_variants(name):
         short = next((ch for ch, p in PROVINCE_CHARS.items()
                       if p == prov), "")
     if short:
-        out.append(short + brand[0])      # 川移 / 蓉移
-        out.append(short + brand)         # 川移动 / 蓉移动
+        out.append(short + brand[0])      # 市简称 / 市简称+行业
+        out.append(short + brand)         # 市简称动 / 市简称+行业
     if prov and prov + brand not in out and prov + brand != name:
-        out.append(prov + brand)          # 四川移动
+        out.append(prov + brand)          # 某省运营商
     out.append(brand + base)              # 移动四川
     out.append("中" + brand[0] + base)    # 中移四川
     seen, res = set(), []
@@ -519,7 +519,7 @@ def alias_variants(name):
 
 
 def _operator_candidates(name):
-    """按"省份缩写 + 运营商根域"生成省级候选（四川移动 → sc.10086.cn）。
+    """按"省份缩写 + 运营商根域"生成省级候选（某省运营商 → 某省运营商根域）。
 
     搜索引擎被限流/降级时会完全漏掉运营商省级站点；这几个根域是公开
     已知的集团官网域名，生成后仍要经过标题/证书互证，不直接当锚点。
@@ -532,7 +532,7 @@ def _operator_candidates(name):
     for root in OPERATOR_ROOTS.get(brand, ()):
         for pc in prov_codes:
             # 省级运营商门户实际可访问的通常是 wap.<省>.<根域>
-            # （wap.sc.10086.cn）；验证后会自动补上父域 sc.10086.cn
+            # （某省级入口域名）；验证后会自动补上父域 某省运营商根域
             out.append("wap.%s.%s" % (pc, root))
     return out
 
@@ -577,14 +577,14 @@ def _intl_domain_candidates(name, limit=6):
 def _region_alias_query(name):
     """从全称构造"省份 + 行业词"的补充搜索词。
 
-    "中国移动通信集团四川有限公司" → "四川移动"（不是"四川移动通信"，
+    "某集团某省有限公司" → "某省运营商"（不是"某省运营商通信"，
     后者在搜索引擎里会返回省政府等无关站点）
     用于全称搜索只返回集团总部域（10086.cn）时，补一次简称搜索找回
-    省级站点（wap.sc.10086.cn）。
+    省级站点（某省级入口域名）。
     """
     prov = next((p for p in PROVINCE_CODES if p in name), "")
     if not prov:
-        prov = _decode_region_brand(name)[0]   # 川移 → 四川
+        prov = _decode_region_brand(name)[0]   # 简称 → 四川
     if not prov:
         return ""
     for kw in _REGION_ALIAS_KEYS:
@@ -598,12 +598,12 @@ def _region_alias_query(name):
 
 
 def _host_region_hit(name, host):
-    """候选主机是否带名称里的省份缩写/全拼标签（四川移动/川移 ↔ sc.10086.cn）。"""
+    """候选主机是否带名称里的省份缩写/全拼标签（某省运营商/简称 ↔ 某省运营商根域）。"""
     host = (host or "").lower()
     labels = set(host.split("."))
     provs = {p for p in PROVINCE_CODES if p in name}
     if not provs:
-        p = _decode_region_brand(name)[0]   # 川移 → 四川
+        p = _decode_region_brand(name)[0]   # 简称 → 四川
         if p:
             provs = {p}
     for prov in provs:
@@ -617,7 +617,7 @@ def _prioritize_region(name, cands):
     """把带省份标签的候选排到前面再验证。
 
     搜索引擎按热度打分时，全国性门户（www.gov.cn / www.10086.cn）会
-    挤掉真正属于该省的站点（wap.sc.10086.cn）——先验证省级候选，
+    挤掉真正属于该省的站点（某省级入口域名）——先验证省级候选，
     避免"候选都验证失败 → 0 资产"。
     """
     region, rest = [], []
@@ -626,7 +626,7 @@ def _prioritize_region(name, cands):
     return region + rest, [d for d, _ in region]
 
 
-# 名称含这些词时才允许探测 .gov.cn 候选（四川移动 → www.sc.gov.cn 属于误候选）
+# 名称含这些词时才允许探测 .gov.cn 候选（某省运营商 → www.sc.gov.cn 属于误候选）
 _GOV_OK_WORDS = (
     "政府", "管理局", "委员会", "法院", "检察院", "公安", "税务", "财政",
     "人社", "卫生", "健康", "教育", "医院", "疾控", "医保", "公积金",
@@ -640,7 +640,7 @@ _GOV_OK_WORDS = (
 def _gov_candidate_allowed(name, host):
     """非政务/公共事业目标不探测 .gov.cn 候选。
 
-    "四川移动" 的省级候选里会混入 www.sc.gov.cn（省政府），探测它既
+    "某省运营商" 的省级候选里会混入 www.sc.gov.cn（省政府），探测它既
     浪费请求也把无关资产带进候选——名称不含政务词时直接跳过。
     """
     root = root_domain(host)
@@ -650,10 +650,10 @@ def _gov_candidate_allowed(name, host):
 
 
 def _region_hit(name, host, page_text=""):
-    """名称里的省级地名与域名标签的拼音缩写互证（四川移动/川移 ↔ sc.10086.cn）。
+    """名称里的省级地名与域名标签的拼音缩写互证（某省运营商/简称 ↔ 某省运营商根域）。
 
     必须配合行业词核验（见 _sector_hit）：单独的地域命中会误伤——
-    "四川移动" 会命中任何 sc.* 的四川站点（如 www.sc.gov.cn 省政府），
+    "某省运营商" 会命中任何 sc.* 的四川站点（如 www.sc.gov.cn 省政府），
     所以要求名称剔除省份后的行业词（"移动"）同时出现在页面文本中。
     """
     if not _host_region_hit(name, host):
@@ -664,15 +664,15 @@ def _region_hit(name, host, page_text=""):
 def _sector_hit(name, text):
     """名称里的行业词是否出现在页面文本（地域互证的配套条件）。
 
-    运营商/银行先取核心关键词（"中国移动通信集团四川有限公司" → "移动"），
-    否则整串"中国移动通信集团有限公司"几乎不可能出现在页面标题里；
+    运营商/银行先取核心关键词（"某集团某省有限公司" → "移动"），
+    否则整串"某集团某省有限公司"几乎不可能出现在页面标题里；
     其余单位退回"剔除省份+公司后缀"的剩余词严格匹配。
     """
     text = text or ""
     for kw in _REGION_ALIAS_KEYS:
         if kw in name:
             return kw in text
-    brand = _decode_region_brand(name)[2]   # 川移 → 移动
+    brand = _decode_region_brand(name)[2]   # 简称 → 移动
     if brand:
         return brand in text
     rest = name or ""
@@ -692,8 +692,8 @@ def _org_match_fuzzy(a, b, min_cov=0.6, min_len=4):
     """简称/别名场景的宽松组织名匹配：bigram 覆盖率 ≥ min_cov。
 
     用于**候选验证阶段**（bootstrap 探索"这个域名是不是它的"），不用于分级——
-    "四川移动" → "中国移动通信集团四川有限公司"：{四川,移动} 均命中，覆盖 67%；
-    "东莞市人民医院" vs "东莞市莞城医院"：覆盖 50% 被拒（防同城不同医院误配）。
+    "某省运营商" → "某集团某省有限公司"：{省名,行业词} 均命中，覆盖 67%；
+    "某市某机构" vs "某市同类机构"：覆盖 50% 被拒（防同城不同主体误配）。
     分级判定（evaluate）仍走严格的 _org_match，防止宽松匹配污染"确认"。
     """
     na, nb = _norm_org(a), _norm_org(b)
@@ -2241,7 +2241,7 @@ def crt_by_org(org, timeout=25):
 # 名称 -> 官网域名自举（无平台 Key 的第一跳）
 #
 # 只给单位名称时（无域名无IP无Key），旧的唯一本地源是 crt.sh 精确 O= 反查——
-# 用户给"莞城人民医院"、证书里是"东莞市莞城医院"，第一跳即断。
+# 用户给"某市某机构"、证书里是"某市同类机构"，第一跳即断。
 # 这里用搜索引擎（cn.bing.com，无需 Key）找候选域名，再逐个探测首页，
 # 用 标题/证书O= 与主体名互证过滤，验证通过的域名进入正式锚点流，
 # 后续 crt.sh 子域枚举 / DNS / whois / IP 反查整条本地被动链即被激活。
@@ -2254,7 +2254,7 @@ SEARCH_JUNK_ROOTS = frozenset((
     "bing.net", "clarity.ms", "cnblogs.com", "gushici.net", "zdic.net",
     "hanyuguoxue.com", "zhuanlan.zhihu.com", "wenku.baidu.com", "baike.baidu.com",
     "youdao.com", "sogou.cn", "sm.cn", "chinaso.com", "cnctravel.com",
-    # 医疗目录 / 挂号聚合 / 问答（医院类目标的高发干扰源）
+    # 医疗目录 / 挂号聚合 / 问答（机构类目标的高发干扰源）
     "qiuyi.cn", "bohe.cn", "kq36.com", "haodf.com", "guahao.com", "39.net",
     "xywy.com", "a-hospital.com", "fh21.com", "youlai.cn", "120ask.com",
     "dxy.com", "cnkang.com", "myzx.cn", "mip.cn", "jjkk.cn", "ypk39.net",
@@ -2331,9 +2331,9 @@ def load_intel(path):
     域名（仍要经过标题/证书验证）。文件不存在/格式错误只告警不阻断。
 
     示例：
-        {"aliases": ["四川移动", "川移"],
-         "queries": ["四川移动 网上营业厅", "四川移动 官网"],
-         "seed_domains": ["wap.sc.10086.cn"]}
+        {"aliases": ["某省运营商", "简称"],
+         "queries": ["某省运营商 网上营业厅", "某省运营商 官网"],
+         "seed_domains": ["某省级入口域名"]}
     """
     out = {"aliases": [], "queries": [], "seed_domains": []}
     if not path:
@@ -3094,7 +3094,7 @@ _SECTOR_EN = {
 def _seller_match(name, seller):
     """中文单位名 ↔ 英文开发者名（App Store 的 sellerName 常是英文）。
 
-    地域拼音 + 行业英文词双重核验：四川移动 ↔ "China Mobile Group Sichuan ..."。
+    地域拼音 + 行业英文词双重核验：某省运营商 ↔ "China Mobile Group Sichuan ..."。
     """
     s = (seller or "").lower()
     if not s:
@@ -3864,7 +3864,7 @@ def probe_sensitive_paths(host, port, scheme, timeout=6, interval=0.1):
         base = "%s://%s" % (scheme, host)
     else:
         base = "%s://%s:%d" % (scheme, host, port)
-    # 动态备份路径：按域名主体名生成（dggcyy.zip / dggcyy.sql 这类域名同名备份包）
+    # 动态备份路径：按域名主体名生成（按域名前缀生成 corpname.zip / corpname.sql 这类域名同名备份包）
     extra = []
     label = root_domain(host).split(".")[0] if root_domain(host) else ""
     if label and len(label) >= 3 and label not in ("www", "com", "net", "org"):
@@ -3999,7 +3999,7 @@ class Engine(object):
                             log("Bing 无候选，360 搜索补充: %s"
                                 % ", ".join(d for d, _ in cands), "+")
                 # 运营商：补一次"网上营业厅"查询，避免 Bing 只回政务门户导致
-                # 候选里没有 10086.cn 体系（四川移动 → wap.sc.10086.cn）
+                # 候选里没有 10086.cn 体系（某省运营商 → 某省级入口域名）
                 if any(k in name for k in _OPERATOR_KEYS):
                     alias_q = _region_alias_query(name) or name
                     lk2 = search_engine_lookup(alias_q + " 网上营业厅")
@@ -4028,7 +4028,7 @@ class Engine(object):
                         cands += add_q
                         log("intel 查询补充（%s）: %s"
                             % (q, ", ".join(d for d, _ in add_q)), "+")
-                # 自动缩写变体（川移 / 蜀移 / 移动四川…）
+                # 自动缩写变体（简称 / 别名 / 移动四川…）
                 for v in [x for x in alias_variants(name) if x != name][:2]:
                     lk4 = search_engine_lookup(v)
                     self._absorb_search_text(lk4[0])
@@ -4061,14 +4061,14 @@ class Engine(object):
                         log("确定性/外部候选（域名知识库 + intel）: %s"
                             % ", ".join(d for d, _ in add), "+")
                 # 名称含省份时优先带省份缩写/全拼标签的候选：
-                # "四川移动" 命中 wap.sc.10086.cn / dcp.sc.10086.cn，
+                # "某省运营商" 命中 某省级入口域名 / dcp.某省运营商根域，
                 # 而不是只拿全国共用的 www.10086.cn
                 hints = [c for prov, codes in PROVINCE_CODES.items()
                          if prov in name for c in codes]
                 picked = [d for d, _ in cands
                           if hints and _host_region_hit(name, d)]
                 # 全称搜索常常只回集团总部域（10086.cn），补一次简称搜索
-                # （"中国移动通信集团四川有限公司" → "四川移动通信"），
+                # （"某集团某省有限公司" → "某省运营商通信"），
                 # 找回省级站点后再按省份缩写筛选
                 if hints and not picked:
                     alias = _region_alias_query(name)
@@ -4077,7 +4077,7 @@ class Engine(object):
                         self._absorb_search_text(lk2[0])
                         more = discover_domains_from_search(
                             alias, max_candidates=5, lookup=lk2)
-                        # 简称搜索会混入同省其他单位（四川移动通信 → 四川省政府
+                        # 简称搜索会混入同省其他单位（某省运营商通信 → 同省政府门户
                         # sc.gov.cn），只接受与初筛候选同属一个根域的省级站点
                         known_roots = {root_domain(d) for d, _ in cands}
                         more_ok = [(d, s) for d, s in more
@@ -4096,7 +4096,7 @@ class Engine(object):
                                 % ", ".join(d for d, _ in more), "!")
                 pool = picked or [d for d, _ in cands]
                 pool = [d for d in pool if _gov_candidate_allowed(name, d)]
-                # 区县拼音候选即使不带省份标签也要保留（双流电信 → shuangliu.189.cn）
+                # 区县拼音候选即使不带省份标签也要保留（某区电信 → mouqu.example-corp.cn）
                 for d in district:
                     if d not in pool:
                         pool.append(d)
@@ -4115,7 +4115,7 @@ class Engine(object):
                         log("  跳过未通过 RDAP 互证的英文候选: %s" % dom, "!")
                         continue
                     # 候选保留主机名而不是一律截到根域：
-                    # "四川移动" 的 wap.sc.10086.cn 只补省级父域 sc.10086.cn，
+                    # "某省运营商" 的 某省级入口域名 只补省级父域 某省运营商根域，
                     # 不把全国共用的 10086.cn 当弱锚点（否则全国资产都被拉进来）
                     weak_hosts = [dom]
                     depth = dom.count(".") - root.count(".")
@@ -4157,7 +4157,7 @@ class Engine(object):
             alias_q = alias if (alias and alias != name) else name
             if any(k in name for k in _OPERATOR_KEYS):
                 # "网上营业厅"是运营商省级站点最稳定的入口关键词：
-                # 四川移动 → wap.sc.10086.cn / login.10086.cn
+                # 某省运营商 → 某省级入口域名 / login.10086.cn
                 lookups.append(search_engine_lookup(alias_q + " 网上营业厅"))
             elif alias and alias != name:
                 lookups.append(search_engine_lookup(alias))
@@ -4169,7 +4169,7 @@ class Engine(object):
                 for a in (self.intel.get("aliases") or [])[:2]:
                     if a != name:
                         lookups.append(search_engine_lookup(a))
-            # 自动缩写变体（川移 / 蜀移 / 移动四川…），完全离线生成
+            # 自动缩写变体（简称 / 别名 / 移动四川…），完全离线生成
             variants = [v for v in alias_variants(name) if v != name][:2]
             for v in variants:
                 lookups.append(search_engine_lookup(v))
@@ -4181,7 +4181,7 @@ class Engine(object):
             self._absorb_search_text(text)
             if len(name) <= 4:
                 log("提示：检测到简称（%s），搜索引擎对简称的收录命中率低于全称；"
-                    "若结果不全，请改用全称重试（如\"中国移动通信集团四川有限公司\"）。" % name, "!")
+                    "若结果不全，请改用全称重试（如\"某集团某省有限公司\"）。" % name, "!")
             cands = discover_domains_from_search(name, max_candidates=12,
                                                  lookup=lookup)
             if not cands:
@@ -4347,8 +4347,8 @@ class Engine(object):
         """探测候选域名首页，标题 / 证书 O= / 统一社会信用代码 任一互证即通过。
 
         互证对象 = 主体名称 ∪ 锚点组织名（纯域名输入时也能用证书 O= 印证）。
-        匹配用严格子串 OR 简称宽松匹配（bigram 覆盖率）——"四川移动"这类
-        简称能匹配到"中国移动通信集团四川有限公司"，避免简称场景整体失效。
+        匹配用严格子串 OR 简称宽松匹配（bigram 覆盖率）——"某省运营商"这类
+        简称能匹配到"某集团某省有限公司"，避免简称场景整体失效。
         """
         anchor_codes = set(self.anchor.get("credit_codes") or ())
         names = (set(self.names) | set(self.anchor.get("orgs") or ())
@@ -4434,7 +4434,7 @@ class Engine(object):
                 self._remember_asset(dom, info)
                 self._add_verified_domain(dom)
                 return True
-            # 地域拼音互证 + 行业词核验：四川移动 ↔ sc.10086.cn（页面须含"移动"）
+            # 地域拼音互证 + 行业词核验：某省运营商 ↔ 某省运营商根域（页面须含"移动"）
             if any(n and _region_hit(n, dom, page_text) for n in names):
                 self._remember_asset(dom, info)
                 self._add_verified_domain(dom)
@@ -4444,7 +4444,7 @@ class Engine(object):
                 self._add_verified_domain(dom)
                 return True
             # 运营商域名兜底：主机根域属于该运营商 + 页面/证书含运营商品牌。
-            # 用于区县级站点（双流电信 → shuangliu.189.cn，403 页面无标题，
+            # 用于区县级站点（某区电信 → mouqu.example-corp.cn，403 页面无标题，
             # 但证书 O= 是中国电信）；仍要求根域与品牌严格对应。
             if label not in ("www", "m") and brands:
                 for b in brands:
@@ -4489,7 +4489,7 @@ class Engine(object):
         """验证通过的域名：主机名入锚点，并按深度补充上级域用于子域枚举。
 
         - www.x.cn（深度 1）→ 补根域 x.cn：子域枚举按根域查才全
-        - wap.sc.10086.cn（深度 2）→ 只补 sc.10086.cn，**不补根域 10086.cn**：
+        - 某省级入口域名（深度 2）→ 只补 某省运营商根域，**不补根域 10086.cn**：
           根域是整个移动集团的（各省公司共用），当锚点会把全国资产都卷进来
         """
         self.domains.add(dom)
@@ -4498,12 +4498,12 @@ class Engine(object):
             return
         depth = dom.count(".") - root.count(".")
         if depth <= 1:
-            # 集团根域（10086.cn）全国共用：验证通过省级域 sc.10086.cn 时
+            # 集团根域（10086.cn）全国共用：验证通过省级域 某省运营商根域 时
             # 只保留省级域，不把全国根域拉进锚点
             if root not in OPERATOR_ROOT_DOMAINS:
                 self.domains.add(root)
         else:
-            parent = dom.split(".", 1)[1]   # 去掉最左标签：wap.sc.10086.cn → sc.10086.cn
+            parent = dom.split(".", 1)[1]   # 去掉最左标签：某省级入口域名 → 某省运营商根域
             if parent and parent != root:
                 self.domains.add(parent)
 
@@ -4861,7 +4861,7 @@ class Engine(object):
                 else:
                     log("  归属（仅记录，不进锚点）: %s | %s" % (org, asn))
             # 同 IP 反查的邻居域名：**默认只记为线索，不再自动生成资产**。
-            # 共享主机/云虚拟机上同 IP 的邻居多半是其他租户（实测医院类目标
+            # 共享主机/云虚拟机上同 IP 的邻居多半是其他租户（实测部分机构类目标
             # 存疑清单大部分是这类噪音）；只有邻居域名经页面证据验证后
             # （_add_verified_domain / 互证流程）才会成为资产。
             rev = reverse_ip(ip)
@@ -5054,9 +5054,10 @@ class Engine(object):
             log("UDP 探测: %d 个 IP × 常见 UDP 端口 %s（无响应≠关闭，只报有响应）"
                 % (len(ips), sorted(up)), "#")
             found = 0
+            stop_cb = getattr(self, "should_stop_cb", None)
             for ip in sorted(ips):
                 for p in sorted(up):
-                    if _stopped():
+                    if stop_cb and stop_cb():
                         break
                     label = udp_probe(ip, p, timeout=scan_timeout)
                     if label:
@@ -5508,7 +5509,7 @@ class Engine(object):
                     C += 1
 
             if "keyword" in pk:
-                # 平台 title/body 关键词命中（如"双流移动"）只作线索：
+                # 平台 title/body 关键词命中（如"某区移动"）只作线索：
                 # 可能只是页面提到该名称，不能作为归属证据
                 ev.append("C|平台关键词命中(待核)")
                 C += 1
@@ -5688,9 +5689,9 @@ class Engine(object):
         """多引擎内容检索 + 主体反推（无平台 Key 时最接近 FOFA 的路径）。
 
         · Bing/360/百度/搜狗 查询，验证码/限流自动跳过；
-        · 从结果摘要提取**法人主体名**（双流移动 → 中国移动通信集团四川
-          有限公司双流分公司）和**统一社会信用代码**，再反推省份/候选域，
-          不再假设"一定挂在 sc.10086.cn"；
+        · 从结果摘要提取**法人主体名**（某区移动 → 某集团某省
+          有限公司某区分公司）和**统一社会信用代码**，再反推省份/候选域，
+          不再假设"一定挂在 某省运营商根域"；
         · 同一运营商根域+省缩写≥2 次命中才立省级弱锚点（只进疑似）；
         · 命中 URL 进「风险线索」，路径进「路径/接口线索」。
         """
@@ -5861,7 +5862,7 @@ class Engine(object):
             for d in cands_e:
                 if not d or d in self.domains:
                     continue
-                # 标准/主动模式：直接验证关联主体推导出的候选（如 wap.sc.10086.cn）
+                # 标准/主动模式：直接验证关联主体推导出的候选（如 某省级入口域名）
                 if (not getattr(self.args, "no_probe", True)
                         and e not in weak_entities):
                     try:
@@ -6259,7 +6260,7 @@ class Engine(object):
         """移动端 APP 发现（App Store 免费 API，文档阶段六）。
 
         归属过滤三通道：应用名含单位名（严格/宽松）/ 开发者匹配锚点组织名 /
-        中文名 ↔ 英文开发者（地域拼音+行业英文词，四川移动↔China Mobile Group
+        中文名 ↔ 英文开发者（地域拼音+行业英文词，某省运营商↔China Mobile Group
         Sichuan）。开发者主页 URL 的域名作为候选喂给页面引用互证。
         """
         if not self.names:
@@ -6274,7 +6275,7 @@ class Engine(object):
                 if not track or track in seen:
                     continue
                 reason = ""
-                # 应用名：模糊阈值提到 80%——"微乐四川麻将移动版" 这类
+                # 应用名：模糊阈值提到 80%——"某无关应用" 这类
                 # 凑巧共享"四川/移动"bigram 的无关应用必须拒掉
                 if any(n and (_org_match(n, track)
                               or _org_match_fuzzy(n, track, min_cov=0.8))
@@ -8263,7 +8264,7 @@ def build_parser():
         description="单位名称 / 域名 / IP 的互联网暴露面测绘工具（默认被动，主动需 --active）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""示例:
-  python cybercensus.py -n "某某市人民政府" -d xx.gov.cn
+  python cybercensus.py -n "某市某机关单位" -d xx.gov.cn
   python cybercensus.py -d example.com
   python cybercensus.py --ip 1.2.3.4
   python cybercensus.py -d example.com --active --top 200
@@ -8381,7 +8382,7 @@ def build_parser():
                    help="平台 Key 配置文件路径（默认 config.json，环境变量优先）")
     g.add_argument("--debug-provider", action="store_true", help="打印平台查询与错误详情")
     g.add_argument("--provider-keyword", action="store_true", dest="provider_keyword",
-                   help="用平台 title/body 关键词检索短名（如“双流移动”），结果仅作疑似线索")
+                   help="用平台 title/body 关键词检索短名（如“某区移动”），结果仅作疑似线索")
     g.add_argument("--verify", action="store_true",
                    help="被动模式下对疑似资产做一次 HTTP 复核（会触碰目标）")
     g.add_argument("--verify-limit", type=int, default=0,
@@ -8402,6 +8403,7 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True):
         return bool(should_stop and should_stop())
 
     eng = Engine(args)
+    eng.should_stop_cb = _stopped   # 阶段内长循环（如 UDP 探测）也能响应"停止并输出"
     eng.names = names
     eng.intl_mode = (any(_is_ascii_name(n) and not re.search(r"[一-龥]", n or "")
                          for n in names)
