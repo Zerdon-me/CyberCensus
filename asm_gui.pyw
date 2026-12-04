@@ -3323,7 +3323,7 @@ class App(ctk.CTk):
             med = ordered[len(ordered) // 2]
             # 再做一次轻平滑，避免单次阶段跳变导致数字大幅跳动
             self._eta = med if self._eta is None else self._eta * 0.6 + med * 0.4
-        stage = (self._prog_stage or "")[:18]
+        stage = (self._prog_stage or "")[:44]
         if self._eta is None or elapsed < 8 or pct < 3:
             self.lbl_progress.configure(
                 text=tr("%d%% · %s · 估算中…") % (pct, stage or tr("准备")),
