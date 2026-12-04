@@ -86,6 +86,7 @@ class TestIpNeighborVerify(unittest.TestCase):
         eng.domains = set()
         eng.assets = {}
         eng.risk_hints = []
+        eng.source_stats = {}        # add_asset 的来源统计需要
         eng._ip_neighbors = [
             ("neighbor.com", "1.2.3.4", "rapiddns"),
             ("real-target.com", "1.2.3.4", "reverse-ip"),

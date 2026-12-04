@@ -52,9 +52,10 @@ try:
 except Exception:          # 单文件运行/裁剪包时退化为内置小表
     port_presets = None
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.20.3"
+__version__ = "0.21.0"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3031,6 +3032,8 @@ def _gather_subdomain_sources(domain, timeout=25):
     """并行跑全部无 Key 被动子域源（平台间互不阻塞，任一失败不影响其它）。
 
     返回 {源名: 结果}；hackertarget 返回 dict(host->ip)，其余返回 set(host)。
+    总时限 = timeout × 2 + 10 秒：超时未完成的源**跳过并在日志标注**，
+    不让一个慢源拖死整轮（实测 crt.sh 高峰期 502/挂起时拖 3 分钟）。
     """
     jobs = (
         ("crt.sh", lambda: crt_subdomains(domain, timeout=timeout)),
@@ -3045,14 +3048,25 @@ def _gather_subdomain_sources(domain, timeout=25):
         ("搜索引擎site:", lambda: bing_site_subdomains(domain)),
     )
     out = {}
+    deadline = timeout * 2 + 10
     with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
         futs = {ex.submit(fn): name for name, fn in jobs}
-        for f in as_completed(futs):
-            name = futs[f]
-            try:
-                out[name] = f.result()
-            except Exception:
-                out[name] = set() if name != "hackertarget" else {}
+        try:
+            for f in as_completed(futs, timeout=deadline):
+                name = futs[f]
+                try:
+                    out[name] = f.result()
+                except Exception:
+                    out[name] = set() if name != "hackertarget" else {}
+        except FuturesTimeoutError:
+            slow = [futs[f] for f in futs if not f.done()]
+            for f in futs:
+                if not f.done():
+                    f.cancel()
+                    out[futs[f]] = set() if futs[f] != "hackertarget" else {}
+            if slow:
+                log("被动源超时跳过（%d 秒无结果）: %s —— 不影响其他源"
+                    % (deadline, "、".join(slow)), "!")
     return out
 
 
@@ -3419,12 +3433,13 @@ class Asset(object):
                  "emails", "phones", "authorities", "refs",
                  "site_code", "police_beian", "rdap_org", "rdap_country",
                  "trackings", "registry_ids", "asn", "asn_org",
-                 "verify_tokens", "scope", "cloud", "ipv6")
+                 "verify_tokens", "scope", "cloud", "ipv6", "ssl_expire")
 
     def __init__(self, host, port=None, scheme=None):
         self.host = host
         self.ip = ""
         self.ipv6 = set()
+        self.ssl_expire = ""
         self.port = port
         self.scheme = scheme
         self.status = ""
@@ -3921,6 +3936,7 @@ class Engine(object):
         self.provider_stats = {}
         self.risk_hints = []      # 搜索引擎情报线索 [(类别, url), ...]
         self._ref_candidates = [] # 页面外链/JS 引用的域名（待互证候选）
+        self.source_stats = {}    # 来源贡献统计：来源根名 -> 贡献资产数（日志/报告展示）
         self.apps = []            # 移动端 APP 资产 [(名称, 开发者, 包名, 归属依据), ...]
         self.packages = []        # APP/小程序包静态分析结果（本地包）
         self.intel = {"aliases": [], "queries": [], "seed_domains": []}
@@ -3949,6 +3965,10 @@ class Engine(object):
             a = self.assets[k]
         else:
             self.assets[k] = a
+            # 来源贡献统计：只统计"新资产的首个来源"，按来源根名（冒号前）聚合
+            if source:
+                src_root = source.split(":", 1)[0]
+                self.source_stats[src_root] = self.source_stats.get(src_root, 0) + 1
         if ip:
             a.ip = ip
         if source:
@@ -5169,6 +5189,27 @@ class Engine(object):
                 if cert:
                     a.cert_org = cert.get("org", "")
                     a.cert_san = ",".join(cert.get("sans", [])[:20])
+                    # SSL 证书临期检查（商业平台常见风险项"临期证书"）：
+                    # 30 天内到期 → 风险线索；过期 → 更高优先级提示
+                    na = cert.get("not_after", "")
+                    if na:
+                        a.ssl_expire = na[:10]
+                        try:
+                            from datetime import datetime as _dt
+                            expire_dt = _dt.strptime(na[:10], "%Y-%m-%d")
+                            days = (expire_dt.date() - _dt.now().date()).days
+                            if days < 0:
+                                self.risk_hints.append(
+                                    ("临期证书｜已过期", "%s 证书 %s 已过期 %d 天"
+                                     % (a.host or a.ip, na[:10], -days)))
+                                log("  SSL证书已过期: %s (%s)" % (a.host, na[:10]), "!")
+                            elif days <= 30:
+                                self.risk_hints.append(
+                                    ("临期证书｜剩余%d天" % days,
+                                     "%s 证书 %s 即将到期" % (a.host or a.ip, na[:10])))
+                                log("  SSL证书临期: %s 剩 %d 天" % (a.host, days), "!")
+                        except Exception:
+                            pass
                 # 注意：探测到的备案号/统计ID/favicon 只作为该资产自身证据，
                 # 不再回填到全局锚点，避免"任取一个第三方站点当锚点"的自我印证误报。
 
@@ -6753,6 +6794,175 @@ class Engine(object):
                 break
         return out
 
+    # ---- 5.0.5 资产分类总览 + 来源贡献统计（MD/HTML 报告共用） ----
+    # 网络&安全设备指纹（对应商业平台的"网络&安全设备列表"）：VPN/WAF/防火墙/网关/堡垒机
+    _SECURITY_DEVICE_RES = (
+        ("深信服SSL-VPN", r"深信服[- ]?SSL-VPN|EasyConnect|Sangfor"),
+        ("深信服AF防火墙", r"Sangfor ?AF|深信服 ?AF"),
+        ("Fortinet防火墙", r"FortiGate|Fortinet"),
+        ("Pulse VPN", r"Pulse ?Secure"),
+        ("Citrix VPN", r"Citrix ?Gateway|NetScaler"),
+        ("Juniper VPN", r"Juniper"),
+        ("奇安信VPN", r"奇安信|天行者|Qianxin"),
+        ("Huawei USG", r"Huawei ?USG|Huawei ?防火墙"),
+        ("H3C防火墙", r"H3C ?SecPath"),
+        ("天融信", r"TopSEC|天融信"),
+        ("启明星辰", r"Venustech|启明星辰"),
+        ("绿盟", r"NSFOCUS|绿盟"),
+        ("网神/网御", r"Leadsec|网御"),
+        ("帆软报表网关", r"FineReport"),
+        ("Nginx网关", r"1936-gateway|gateway网关"),
+        ("堡垒机", r"堡垒机|JumpServer|齐治|Ctyun? Bastion"),
+    )
+
+    @classmethod
+    def _match_security_device(cls, tech=""):
+        """tech/指纹串 → 安全设备标签；非设备返回空。"""
+        t = tech or ""
+        for name, pat in cls._SECURITY_DEVICE_RES:
+            if re.search(pat, t, re.I):
+                return name
+        return ""
+
+    def _md_asset_breakdown(self, groups):
+        """资产分类汇总：WEB / 非WEB / 云 / APP·小程序·公众号 / 敏感发现。
+
+        学习深信服暴露面扫描的报告结构（资产总表→WEB→非WEB→云→APP），
+        每类给数量 + 代表性清单（最多 10 条），按 confidence 分组统计。
+        """
+        rows = groups["确认"] + groups["疑似"] + groups["存疑"]
+
+        def _web(a):
+            return bool(a.port and is_web_port(int(a.port)))
+
+        web = [a for a in rows if _web(a)]
+        nonweb = [a for a in rows if not _web(a) and a.host and re.match(
+            r"^\d+\.\d+\.\d+\.\d+$", a.host or "")]
+        by_host = {}
+        for a in rows:
+            if a.host and not re.match(r"^\d+\.\d+\.\d+\.\d+$", a.host or ""):
+                by_host.setdefault(a.host, a)
+        domains_only = list(by_host.values())
+        cloud_assets = [a for a in rows if getattr(a, "cloud", "")]
+        risky = [a for a in rows if a.findings]
+        # 网络&安全设备：从 WEB/非WEB 资产的指纹里识别 VPN/防火墙/堡垒机/网关
+        sec_devices = []
+        for a in rows:
+            dev = self._match_security_device((a.tech or "") + " " + (a.title or ""))
+            if dev:
+                sec_devices.append((dev, a))
+
+        L = ["\n## 资产分类汇总\n"]
+        L.append("| 分类 | 数量 | 说明 |")
+        L.append("|------|------|------|")
+        L.append("| 子域名/域名资产 | %d | 独立主机名（去重后） |" % len(domains_only))
+        L.append("| WEB 资产 | %d | HTTP/HTTPS 服务（含端口上的站点） |" % len(web))
+        L.append("| 非 WEB 资产 | %d | 开放的非网页端口（含服务识别） |" % len(nonweb))
+        L.append("| 网络&安全设备 | %d | VPN/防火墙/堡垒机/网关（暴露面重点） |"
+                 % len(sec_devices))
+        L.append("| 云类型资产 | %d | 托管在云厂商/CDN（线索维度，非归属证据） |"
+                 % len(cloud_assets))
+        L.append("| 高危端口&服务 | %d | 见下表 |" % len(nonweb))
+        L.append("| APP 资产 | %d | App Store/应用市场发现 |" % len(self.apps or ()))
+        L.append("| SSL 证书临期 | %d | 30 天内到期或已过期的证书（风险线索） |"
+                 % sum(1 for a in rows if getattr(a, "ssl_expire", "")))
+        L.append("| 敏感发现资产 | %d | 带敏感路径/文件命中的（见报告敏感章节） |"
+                 % len(risky))
+        L.append("")
+
+        # 网络&安全设备列表（深信服报告的独立 tab；这些是攻击者最关注的面）
+        if sec_devices:
+            L.append("### 网络&安全设备\n")
+            L.append("| 设备类型 | 主机 | 端口 | 置信 |")
+            L.append("|----------|------|------|------|")
+            seen_dev = set()
+            for dev, a in sec_devices[:15]:
+                key = (dev, a.host, a.port)
+                if key in seen_dev:
+                    continue
+                seen_dev.add(key)
+                L.append("| %s | %s | %s | %s |" % (
+                    dev, _md(a.host or a.ip), _md(str(a.port or "")),
+                    _md(a.confidence)))
+            L.append("\n> VPN/防火墙/堡垒机是暴露面治理的核心——弱口令与未授权"
+                     "访问风险集中在这里，建议优先排查。")
+            L.append("")
+
+        # SSL 证书有效期明细
+        ssl_rows = [a for a in rows if getattr(a, "ssl_expire", "")]
+        if ssl_rows:
+            L.append("### SSL 证书有效期\n")
+            L.append("| 主机 | 到期日 | 置信 |")
+            L.append("|------|--------|------|")
+            for a in ssl_rows[:12]:
+                L.append("| %s | %s | %s |" % (
+                    _md(a.host or a.ip), _md(a.ssl_expire), _md(a.confidence)))
+            L.append("")
+
+        # 高危/非 Web 服务明细（含 nmap -V 式版本识别结果）
+        if nonweb:
+            L.append("### 非 WEB / 高危端口服务\n")
+            L.append("| IP | 端口 | 服务识别 | 置信 |")
+            L.append("|----|------|----------|------|")
+            for a in nonweb[:15]:
+                L.append("| %s | %s | %s | %s |" % (
+                    _md(a.host), _md(str(a.port or "")),
+                    _md(a.tech or "-"), _md(a.confidence)))
+            if len(nonweb) > 15:
+                L.append("\n（共 %d 条，仅列前 15 条，完整清单见 CSV）" % len(nonweb))
+            L.append("")
+
+        # 云类型资产
+        if cloud_assets:
+            L.append("### 云类型资产\n")
+            L.append("| 主机 | 云厂商 | 置信 |")
+            L.append("|------|--------|------|")
+            for a in cloud_assets[:12]:
+                L.append("| %s | %s | %s |" % (
+                    _md(a.host or a.ip), _md(getattr(a, "cloud", "")),
+                    _md(a.confidence)))
+            if len(cloud_assets) > 12:
+                L.append("\n（共 %d 条，仅列前 12 条）" % len(cloud_assets))
+            L.append("")
+
+        # APP / 公众号 / 小程序（新媒体资产）
+        media_rows = []
+        for track, seller, bundle, reason in (self.apps or []):
+            media_rows.append(("APP", track, seller or bundle, reason))
+        if media_rows:
+            L.append("### APP / 公众号 / 小程序资产\n")
+            L.append("| 类型 | 名称 | 开发者/包名 | 归属依据 |")
+            L.append("|------|------|------------|----------|")
+            for kind, name, who, reason in media_rows[:12]:
+                L.append("| %s | %s | %s | %s |" % (kind, _md(name), _md(who), _md(reason)))
+            L.append("\n> 公众号/小程序暂无公开枚举接口，命中来自搜索引擎收录页（见「风险线索」节）。")
+            L.append("")
+        elif not (self.apps or []):
+            L.append("### APP / 公众号 / 小程序资产\n\n- 本次未发现（App Store 无收录 / 应用市场页无命中）。")
+            L.append("")
+        return "\n".join(L)
+
+    def _md_source_stats(self):
+        """来源贡献统计：每个网站/工具/平台各找到多少资产（学习 ARL 的来源面板）。"""
+        if not self.source_stats:
+            return ""
+        L = ["## 来源贡献统计\n",
+             "| 来源 | 新发现资产数 |", "|--------|------------|"]
+        for src, n in sorted(self.source_stats.items(),
+                             key=lambda kv: -kv[1]):
+            L.append("| %s | %d |" % (src, n))
+        L.append("\n> 统计口径：该来源首次发现的资产数（后续来源重复命中不计入，"
+                 "避免聚合站刷屏）。完整来源链见每条资产的 source 字段。")
+        return "\n".join(L)
+
+    def log_source_stats(self):
+        """扫描结束时在日志里输出来源汇总（用户要求：哪哪网站和工具找到的都要能看见）。"""
+        if not self.source_stats:
+            return
+        log("== 来源贡献统计 ==", "#")
+        for src, n in sorted(self.source_stats.items(), key=lambda kv: -kv[1]):
+            log("  %-16s %d 个资产" % (src, n))
+
     def output(self, baseline_diff=None):
         log("== 阶段5: 生成报告 ==", "#")
         outdir = self.args.out
@@ -7274,6 +7484,7 @@ class Engine(object):
         table(groups["存疑"], show_reason=True)
 
         L.append("## 判定规则\n")
+        L.append(self._md_asset_breakdown(groups))
         L.append("- **A 级（强证据）**：备案号命中 / 证书 `O=` 命中 / 已知主域名子域 / 平台 `cert`、`icp` 命中 / 平台返回证书含主域名。")
         L.append("- **B 级（较强）**：统计ID 或 favicon 命中 / 平台 `domain` 命中 / 平台公司名且标题也含组织名 / 多平台交叉印证 / 仅由组织名反查得到的弱锚点域名下的主机。")
         L.append("- **C 级（弱）**：同锚点 IP / 平台 `ip`·`cidr` 命中 / 仅公司名匹配（同名风险）。")
@@ -7286,6 +7497,7 @@ class Engine(object):
         if self.args.active:
             L.append("- 本次包含**主动扫描**，请确认在授权范围内。")
         L.append("")
+        L.append(self._md_source_stats())
         L.append("---")
         L.append("> **授权声明**：本报告仅限自有资产或已获明确书面授权的目标使用，"
                  "使用者自行承担合规与操作风险。完整条款见 `TERMS.md`。")
@@ -8580,6 +8792,7 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True):
     eng._merge_placeholders()
     eng.evaluate()
     eng.apply_scope()
+    eng.log_source_stats()   # 来源贡献汇总：每个网站/工具找到多少资产
     progress(98, "增量对比")
     # 增量监控：与输出目录中的上一轮基线对比（新资产/新端口/新敏感发现告警）
     baseline_diff = eng.diff_baseline()
