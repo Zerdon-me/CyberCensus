@@ -54,7 +54,7 @@ except Exception:          # 单文件运行/裁剪包时退化为内置小表
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-__version__ = "0.20.2"
+__version__ = "0.20.3"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3105,12 +3105,19 @@ def _seller_match(name, seller):
     return prov_ok and sec_ok
 
 
-def bing_exact_hosts(query):
+def bing_exact_hosts(query, timeout=12):
     """搜索引擎精确短语查询 → 命中的站点主机列表（滤掉搜索引擎/聚合站）。
 
     备案号反查、统一社会信用代码反查共用此通道（文档 7.2 的 A 级证据线）。
+    Bing 慢/限流时自动切 360（实测国内更稳）：不再让单个候选卡 30 秒×重试。
     """
-    text, hosts = search_engine_lookup(query)
+    text, hosts = search_engine_lookup(query, timeout=timeout)
+    if not hosts:
+        text2, hosts2 = search_360_lookup(query, timeout=timeout)
+        if hosts2:
+            log("  Bing 无结果/超时，360 补充命中 %d 个" % len(hosts2), "+")
+        hosts = hosts2 or []
+        text = text or text2
     out = []
     seen = set()
     for h in hosts:
