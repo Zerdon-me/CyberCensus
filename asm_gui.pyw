@@ -69,6 +69,10 @@ I18N = {
     "en": {
         "被动": "Passive", "标准": "Standard", "复核": "Verify", "主动": "Active",
         "资产列表": "Assets", "APP 应用": "Apps", "运行日志": "Log",
+        "分类总览": "Breakdown",
+        "扫描完成后这里会显示资产分类汇总（WEB / 非WEB / 云 / APP / 敏感发现 / 来源贡献）。\n":
+            "Asset breakdown appears here after the scan "
+            "(WEB / non-WEB / cloud / apps / findings / source stats).\n",
         "定时巡航": "Scheduler",
         "开始测绘": "Start Scan", "停止并输出": "Stop & Save",
         "生成报告…": "Export Report…", "打开输出文件夹": "Open Output Folder",
@@ -1476,6 +1480,7 @@ class App(ctk.CTk):
             segmented_button_selected_hover_color=ACCENT_HOVER)
         self.tabview.pack(fill="both", expand=True, pady=(4, 0))
         tab_assets = self.tabview.add(tr("资产列表"))
+        tab_breakdown = self.tabview.add(tr("分类总览"))
         tab_apps = self.tabview.add(tr("APP 应用"))
         tab_log = self.tabview.add(tr("运行日志"))
         tab_cruise = self.tabview.add(tr("定时巡航"))
@@ -1568,6 +1573,15 @@ class App(ctk.CTk):
         self.tree_apps.configure(yscrollcommand=avsb.set)
         self.tree_apps.pack(side="left", fill="both", expand=True)
         avsb.pack(side="right", fill="y")
+
+        # 分类总览标签页（学习同类商业平台的报告结构：按资产类型分栏）
+        self.txt_breakdown = ctk.CTkTextbox(
+            tab_breakdown, font=ctk.CTkFont(family=MONO, size=12),
+            wrap="word", corner_radius=8, fg_color=TREE_BG, border_width=0)
+        self.txt_breakdown.pack(fill="both", expand=True, padx=6, pady=6)
+        self.txt_breakdown.insert("end", tr("扫描完成后这里会显示资产分类汇总"
+                                            "（WEB / 非WEB / 云 / APP / 敏感发现 / 来源贡献）。\n"))
+        self.txt_breakdown.configure(state="disabled")
 
         self._style_treeview()
 
@@ -2595,6 +2609,22 @@ class App(ctk.CTk):
             self.tree_apps.insert("", "end",
                                   values=(track, seller, bundle, reason))
 
+    def _populate_breakdown(self, eng):
+        """填充分类总览标签页（按资产类型 + 来源贡献汇总）。"""
+        try:
+            groups = {"确认": [], "疑似": [], "存疑": []}
+            for a in eng.assets.values():
+                groups.setdefault(a.confidence, groups["存疑"]).append(a)
+            md = eng._md_asset_breakdown(groups)
+            src = eng._md_source_stats()
+            text = md + ("\n\n" + src if src else "")
+            self.txt_breakdown.configure(state="normal")
+            self.txt_breakdown.delete("1.0", "end")
+            self.txt_breakdown.insert("end", text)
+            self.txt_breakdown.configure(state="disabled")
+        except Exception as e:
+            self._append_log("分类汇总生成失败：%s" % str(e)[:120], "!")
+
     def _apply_log_palette(self, mode):
         pal = dict(LOG_PALETTE[mode])
         pal["norm"] = LOG_NORM     # 跟随主题
@@ -3368,6 +3398,7 @@ class App(ctk.CTk):
         self.card_rejected.configure(text=str(counts["存疑"]))
         self._populate_table(eng)
         self._populate_apps(eng)
+        self._populate_breakdown(eng)
         self._append_log("=" * 60, "#")
         self._append_log("完成：确认 %d | 疑似 %d | 剔除 %d | 合计 %d"
                          % (counts["确认"], counts["疑似"], counts["存疑"], len(eng.assets)), "#")
