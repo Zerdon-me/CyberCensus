@@ -62,3 +62,8 @@ packaging/_desensitize*.py
 
 packaging/gh_release_*.json
 packaging/version_info.txt
+
+# 本地测试脚本与结果（含真实目标数据，绝不入库）
+packaging/_test_*.py
+packaging/_webapp_test_result.txt
+
