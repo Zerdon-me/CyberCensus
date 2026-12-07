@@ -92,6 +92,16 @@ I18N = {
         "测绘目标": "Target", "扫描模式": "Scan Mode",
         "测绘平台": "Platforms", "增强引擎": "Engines", "配置": "Config",
         "主题": "Theme", "高级参数": "Advanced", "就绪": "Ready",
+        "筛选器": "Filter", "筛选器模式：只分类清单，不扫描不触碰目标。":
+            "Filter mode: classify list only, never touches the target.",
+        "判定基准：%s": "Attribution basis: %s",
+        "选择待分类的资产清单（每行一个 URL/域名/IP）":
+            "Pick asset list to classify (one URL/domain/IP per line)",
+        "缺少判定基准": "Missing attribution basis",
+        "筛选器需要判定基准：请先在上方目标框输入单位名称/域名/IP"
+        "（资产清单将逐一与基准比对，判定 属于/相似/无关）。":
+            "Filter needs a basis: enter unit name/domain/IP in the target box"
+            " first; the list will be classified as in-scope/similar/unrelated.",
         "配置平台 Key…": "Configure API Keys…",
         "关于 / 使用条款": "About / Terms",
         "检查 / 更新增强引擎": "Check / Update Engines",
@@ -317,6 +327,8 @@ I18N = {
             "%s still running.\n\nYes = minimize to background (window hides, process exits when done)\nNo = stop %s and quit\nCancel = back to window",
         "（已授权主动扫描时才探测 IP 段）": " (IP ranges are probed only in authorized active mode)",
         "筛选器模式（只分类清单，不扫描）": "Filter mode (classify list only, no scan)",
+        "筛选器模式已上移至主界面模式卡「筛选器」":
+            "Filter mode moved to the main-mode card \"Filter\"",
         "缺少资产清单": "Missing asset list",
         "筛选器模式需要先在「高级参数 → 资产范围文件」选择清单文件。":
             "Filter mode needs a list file first: Advanced → Scope file",
@@ -351,8 +363,9 @@ TERMS_PATH = os.path.join(BASE_DIR, "TERMS.md")
 TERMS_ACCEPTED = os.path.join(BASE_DIR, ".terms_accepted")
 
 # 界面模式选项 -> 流水线模式
-MODE_MAP = {"被动": "passive", "标准": "standard", "复核": "verify", "主动": "active"}
-MODE_ORDER = ["被动", "标准", "复核", "主动"]
+MODE_MAP = {"被动": "passive", "标准": "standard", "复核": "verify",
+            "主动": "active", "筛选器": "scope"}
+MODE_ORDER = ["被动", "标准", "复核", "主动", "筛选器"]
 
 
 def _mode_labels():
@@ -363,9 +376,10 @@ MODE_HINTS = {
     "标准": "只探测主域名建立锚点，httpx / wafw00f 参与",
     "复核": "对疑似资产补一次 HTTP 复核（会触碰目标）",
     "主动": "端口扫描 + Web 指纹 + 敏感路径 + nuclei（需授权）",
+    "筛选器": "提供资产清单 → 自动判定每条是否属于目标（零触碰）；判定基准取上方目标输入",
 }
 # 模式视觉标识：(英文代号, 主色, 悬停色, 一句话说明, 卡片能力标签)
-# 主色 = 信号色：模式语义（被动=安全青 / 标准=行动蓝 / 复核=等待琥珀 / 主动=警示红）
+# 主色 = 信号色：模式语义（被动=安全青 / 标准=行动蓝 / 复核=等待琥珀 / 主动=警示红 / 筛选器=紫）
 MODE_META = {
     "被动": ("PASSIVE", "#2ee6d6", "#5ff0e4", "零触碰 · 纯第三方数据",
              ["零触碰", "subfinder", "8 被动源"]),
@@ -375,6 +389,8 @@ MODE_META = {
              ["存活复核", "httpx", "WAF"]),
     "主动": ("ACTIVE", "#ff7b72", "#ffa198", "端口扫描 + 敏感路径 + nuclei",
              ["端口扫描", "敏感路径", "nuclei"]),
+    "筛选器": ("SCOPE", "#b48cff", "#cda9ff", "资产清单归属分类 · 不扫描",
+               ["清单分类", "零触碰", "CSV 输出"]),
 }
 # 能力矩阵：模式 -> [(能力, 是否启用), ...]
 MODE_CAPS = {
@@ -386,6 +402,8 @@ MODE_CAPS = {
              ("wafw00f", True), ("端口扫描", False), ("nuclei", False)],
     "主动": [("被动源", True), ("subfinder", True), ("httpx", True),
              ("wafw00f", True), ("端口扫描", True), ("nuclei", True)],
+    "筛选器": [("被动源", False), ("subfinder", False), ("httpx", False),
+               ("wafw00f", False), ("端口扫描", False), ("nuclei", False)],
 }
 
 PLATFORM_LABELS = [
@@ -1786,11 +1804,12 @@ class App(ctk.CTk):
                       variable=self.var_only_scope, progress_color=ACCENT
                       ).grid(row=13, column=0, columnspan=3, sticky="w",
                              padx=(14, 0), pady=(0, 6))
+        # 筛选器模式已上移为主界面模式卡（v0.21.4）——高级参数里保留变量兼容旧配置
         self.var_scope_check = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("筛选器模式（只分类清单，不扫描）"),
-                      variable=self.var_scope_check, progress_color=ACCENT
-                      ).grid(row=13, column=3, columnspan=3, sticky="w",
-                             padx=(14, 0), pady=(0, 6))
+        ctk.CTkLabel(f, text=tr("筛选器模式已上移至主界面模式卡「筛选器」"),
+                     font=self.f_mono_sm, text_color=GRAY
+                     ).grid(row=13, column=3, columnspan=3, sticky="w",
+                            padx=(14, 0), pady=(0, 6))
 
         ctk.CTkLabel(f, text=tr("报告保留")).grid(row=14, column=0, sticky="e",
                                               padx=(14, 4), pady=(0, 6))
@@ -3086,6 +3105,13 @@ class App(ctk.CTk):
                       command=win.destroy).pack(side="left", padx=8)
 
     # ---- 开始/停止 ----
+    def _pick_scope_list(self):
+        """筛选器模式：选择待分类的资产清单文件（每行一个 URL/域名/IP）。"""
+        p = filedialog.askopenfilename(
+            title=tr("选择待分类的资产清单（每行一个 URL/域名/IP）"),
+            filetypes=[("文本文件", "*.txt *.csv *.list"), ("所有文件", "*.*")])
+        return p or ""
+
     def _run_scope_check_gui(self):
         """筛选器模式：后台分类清单，结果 CSV 弹提示 + 打开文件夹。"""
         args = argparse.Namespace(
@@ -3096,14 +3122,8 @@ class App(ctk.CTk):
         names, domains, _ips, _errs = parse_targets(self.ent_target.get())
         self.tabview.set(tr("运行日志"))
         self._append_log("筛选器模式：只分类清单，不扫描不触碰目标。", "#")
-
-        def job():
-            try:
-                path = cybercensus.run_scope_check(args, domains=sorted(domains))
-                self._queue.put(("scope_check_done", path))
-            except Exception as e:
-                self._queue.put(("log", "筛选失败：%s" % str(e)[:200], "!"))
-        threading.Thread(target=job, daemon=True).start()
+        self._append_log("判定基准：%s"
+                         % ("、".join(sorted(domains)[:5]) or "（目标输入）"), "#")
 
     def _on_scope_check_done(self, path):
         self._append_log("筛选完成：%s" % path, "+")
@@ -3140,11 +3160,17 @@ class App(ctk.CTk):
             messagebox.showwarning("需要授权", "扫描 ASN 网段属于主动行为，请先勾选书面授权确认。")
             return
         # 筛选器模式：只对提供的资产清单做归属分类，不扫描不触碰目标
-        if self.var_scope_check.get():
-            if not self.var_scope_file.get().strip():
-                messagebox.showwarning("缺少资产清单",
-                                       "筛选器模式需要先在「高级参数 → 资产范围文件」选择清单文件。")
+        if mode == "scope":
+            if not names and not domains and not ips:
+                messagebox.showwarning(
+                    "缺少判定基准",
+                    "筛选器需要判定基准：请先在上方目标框输入单位名称/域名/IP"
+                    "（资产清单将逐一与基准比对，判定 属于/相似/无关）。")
                 return
+            path = self._pick_scope_list()
+            if not path:
+                return
+            self.var_scope_file.set(path)   # 高级参数里同步可见
             self._run_scope_check_gui()
             return
         platforms = [n for n, v in self.var_platforms.items() if v.get()]

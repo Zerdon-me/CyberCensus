@@ -55,7 +55,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.21.3"
+__version__ = "0.21.4"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -1231,8 +1231,15 @@ COMMON_SUBS = (
 
 
 def brute_subdomains(domain, resolver=None, workers=16):
-    """小字典子域枚举：只做 DNS 解析（不碰目标端口），返回 {host: ip}。"""
+    """字典子域枚举：只做 DNS 解析（不碰目标端口），返回 {host: ip}。
+
+    词表 = 内置 COMMON_SUBS（核心词）+ dicts/sub_names.txt（外置可扩充，
+    约 700 条精选自 fuzzDicts/subdomainDicts/main.txt）。DNS 解析自然过滤
+    无效词，词表扩到 700 条也只多花几秒。
+    """
     resolve = resolver or resolve_a
+    words = list(dict.fromkeys(
+        tuple(COMMON_SUBS) + tuple(_dict_lines("sub_names.txt"))))
     out = {}
 
     def _one(w):
@@ -1244,10 +1251,23 @@ def brute_subdomains(domain, resolver=None, workers=16):
         return h, (sorted(ips)[0] if ips else "")
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        for h, ip in ex.map(_one, COMMON_SUBS):
+        for h, ip in ex.map(_one, words):
             if ip:
                 out[h] = ip
     return out
+
+
+def _dict_lines(name):
+    """读内置字典文件（dicts/<name>）；打包后从 _MEIPASS 取，缺失返回空。"""
+    base = getattr(sys, "_MEIPASS", "") if getattr(sys, "frozen", False) \
+        else _base_dir()
+    path = os.path.join(base, "dicts", name)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return [ln.strip() for ln in f if ln.strip()]
+    except Exception:
+        return []
+
 
 QUIET = False
 LOG_HOOK = None   # GUI 注入的日志回调 hook(msg, level)；设置后日志只走钩子不打印
@@ -2618,6 +2638,84 @@ def _clean_search_url(u):
     return u if u.startswith("http") else ""
 
 
+# Google 可达性探测（结果缓存）：本机/代理能访问 www.google.com 时才把
+# Google 加入引擎池——被墙环境下盲试只会白等超时。
+# 探测只访问 google.com/gen_204（204 空响应，1 字节级），不搜任何内容。
+_google_ok = None
+
+
+def google_reachable(timeout=5, force=False):
+    """轻量探测 Google 可达性（进程内缓存，每进程只探一次）。"""
+    global _google_ok
+    if _google_ok is not None and not force:
+        return _google_ok
+    try:
+        req = urllib.request.Request(
+            "https://www.google.com/generate_204",
+            headers={"User-Agent": UA})
+        ctx = ssl.create_default_context()
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            _google_ok = (r.status == 204)
+    except Exception:
+        _google_ok = False
+    return _google_ok
+
+
+def _google_urls(query, timeout=15):
+    """Google 结果 URL（可达时才被调用，见 google_reachable）。
+
+    支持完整高级语法（site:/intitle:/inurl:/filetype:/""/－），语法能力
+    与 Bing 对齐但索引独立——国内目标在 Bing 收录少的内容常在 Google 有。
+    """
+    urls = []
+    try:
+        url = ("https://www.google.com/search?q=" + urllib.parse.quote(query)
+               + "&num=20&hl=zh-CN")
+        html = http_get(url, timeout=timeout, retries=1,
+                        headers={"Accept": "text/html, */*", "User-Agent": UA})
+        low = html.lower()
+        # 验证码/同意页直接放弃（不绕验证——边界红线）
+        if "recaptcha" in low or "detected unusual traffic" in low \
+                or "consent.google" in low:
+            return []
+        # 结果链接在 /url?q= 跳转或直接 href
+        for m in re.finditer(r'<a[^>]+href="(/url\?q=|)(https?://[^"&]+)',
+                             html):
+            u = m.group(2).replace("&amp;", "&").strip()
+            if not u.startswith("http"):
+                continue
+            host = _url_host(u)
+            if not host or "google." in host:
+                continue
+            if u not in urls:
+                urls.append(u)
+    except Exception:
+        pass
+    return urls[:20]
+
+
+def _google_lookup(query, timeout=15):
+    """Google 返回 (去标签文本, 结果主机列表)，作为反查赛跑的第三通道。"""
+    try:
+        url = ("https://www.google.com/search?q=" + urllib.parse.quote(query)
+               + "&num=20&hl=zh-CN")
+        html = http_get(url, timeout=timeout, retries=1,
+                        headers={"Accept": "text/html, */*", "User-Agent": UA})
+        low = html.lower()
+        if "recaptcha" in low or "detected unusual traffic" in low \
+                or "consent.google" in low:
+            return "", []
+        hosts = []
+        for m in re.finditer(r'<a[^>]+href="(/url\?q=|)(https?://[^"&]+)',
+                             html):
+            h = _url_host(m.group(2).replace("&amp;", "&"))
+            if h and "google." not in h and h not in hosts:
+                hosts.append(h)
+        return _strip_tags(html), hosts
+    except Exception:
+        return "", []
+
+
 def _duckduckgo_urls(query, timeout=15):
     """DuckDuckGo HTML 版（无 Key、无验证码），国际目标的主力免费引擎。"""
     urls = []
@@ -2670,13 +2768,23 @@ def _is_intl_query(query):
 
 
 def search_multi_urls(query, timeout=15):
-    """多引擎内容检索：中文目标 Bing/360/百度/搜狗，国际目标 Bing/DDG/Mojeek。"""
+    """多引擎内容检索：中文目标 Bing/360/百度/搜狗，国际目标 Bing/DDG/Mojeek。
+
+    Google 可达时自动加入引擎池（进程启动时轻量探测一次，不重复探测）；
+    各引擎索引独立，多引擎并搜的覆盖面显著高于单引擎。
+    """
+    gok = google_reachable()
     if _is_intl_query(query):
-        fns = (search_result_urls, _duckduckgo_urls, _mojeek_urls,
-               search_360_urls)
+        fns = [search_result_urls, _duckduckgo_urls, _mojeek_urls,
+               search_360_urls]
+        if gok:
+            fns.insert(1, _google_urls)
     else:
-        fns = (search_result_urls, search_360_urls, _baidu_urls,
-               _sogou_urls, _duckduckgo_urls)
+        fns = [search_result_urls, search_360_urls, _baidu_urls,
+               _sogou_urls, _duckduckgo_urls]
+        if gok:
+            fns.insert(1, _google_urls)
+    fns = tuple(fns)
     out, seen = [], set()
     for fn in fns:
         try:
@@ -3138,27 +3246,32 @@ def bing_exact_hosts(query, timeout=12):
 
     备案号反查、统一社会信用代码反查共用此通道（文档 7.2 的 A 级证据线）。
     Bing 与 360 **并行赛跑**（实测单引擎挂起时串行切换要白等 48 秒/候选）：
-    总时限 timeout + 8 秒，谁先出结果用谁，超时两个都弃并记日志。
+    总时限 timeout + 8 秒，谁先出结果用谁，超时都弃并记日志。
+    Google 可达时加入赛跑成为第三通道（索引独立，国内目标常有 Bing 没有
+    的收录；不可达时自动缺席，不浪费等待）。
     """
     from concurrent.futures import ThreadPoolExecutor
     deadline = timeout + 8
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        f_bing = ex.submit(search_engine_lookup, query, timeout)
-        f_360 = ex.submit(search_360_lookup, query, timeout)
+    fns = [(search_engine_lookup, "Bing"), (search_360_lookup, "360")]
+    if google_reachable():
+        fns.append((_google_lookup, "Google"))
+    with ThreadPoolExecutor(max_workers=len(fns)) as ex:
+        futs = {ex.submit(fn, query, timeout): tag for fn, tag in fns}
         text, hosts = "", []
         try:
-            for f in as_completed([f_bing, f_360], timeout=deadline):
+            for f in as_completed(list(futs), timeout=deadline):
                 try:
                     t, hs = f.result()
                 except Exception:
                     continue
                 if hs:
-                    if f is f_360 and not hosts:
-                        log("  360 先出结果（Bing 慢/无结果），采用 360 通道", "+")
+                    if futs[f] != "Bing" and not hosts:
+                        log("  %s 先出结果（其他引擎慢/无结果），采用该通道"
+                            % futs[f], "+")
                     text, hosts = t, hs
                     break           # 有结果即收，不再等另一路
         except FuturesTimeoutError:
-            log("  搜索引擎双通道均超时（%d 秒）: %s" % (deadline, query[:40]), "!")
+            log("  搜索引擎通道均超时（%d 秒）: %s" % (deadline, query[:40]), "!")
     out = []
     seen = set()
     for h in hosts:
@@ -3206,6 +3319,28 @@ def bing_dork_urls(query):
         return re.findall(r'<h2><a[^>]+href="(https?://[^"]+)"', html)
     except Exception:
         return []
+
+
+def search_dork_urls(query):
+    """多引擎 dork 聚合：Bing + 360 + 百度 + 搜狗（Google 可达时加入）。
+
+    各引擎对 filetype:/inurl:/intitle: 的收录差异很大——百度收录国内
+    doc/xls 最多，Google 收录英文/历史文件最多，聚合去重后命中面最全。
+    """
+    fns = [bing_dork_urls, search_360_urls, _baidu_urls, _sogou_urls]
+    if google_reachable():
+        fns.append(_google_urls)
+    out, seen = [], set()
+    for fn in fns:
+        try:
+            urls = fn(query)
+        except Exception:
+            urls = []
+        for u in urls:
+            if u and u not in seen:
+                seen.add(u)
+                out.append(u)
+    return out
 
 
 def _url_host(u):
@@ -3848,6 +3983,22 @@ def _chk_dirlist(b):
             or b"Directory listing for" in b[:512])
 
 
+def _chk_dict_path(data):
+    """目录字典命中判据：非 404/403 的 HTML 页且不是软 404。
+
+    http_get 异常/空响应时上层已跳过；这里对 HTML 内容做软 404 检查——
+    很多站对任意路径返回 200 + "页面不存在"。
+    """
+    low = data[:2048].lower()
+    if (b"<title>404" in low or b"not found" in low
+            or b"page not found" in low or b"404 not found" in low):
+        return False
+    head = data[:2048].decode("utf-8", "replace")
+    if "页面不存在" in head or "无法找到" in head or "404" in head[:64]:
+        return False
+    return len(data) > 256
+
+
 SENSITIVE_PATHS = (
     ("/.git/config",          "Git仓库泄露(.git)",       _chk_git),
     ("/.svn/entries",         "SVN仓库泄露(.svn)",       _chk_svn),
@@ -3921,6 +4072,15 @@ def probe_sensitive_paths(host, port, scheme, timeout=6, interval=0.1):
                          (".tar.gz", _chk_targz), (".sql", _chk_sql)):
             extra.append(("/%s%s" % (label, ext),
                           "域名同名备份(%s%s)" % (label, ext), chk))
+    # 外置目录字典（dicts/dir_paths.txt，约 1200 条）：每资产只探一个分片，
+    # 60 个一循环（按主机名哈希取片），避免 1200×资产数 把扫描拖爆。
+    # 命中判据用 404 基线：响应码非 404/403 且正文与 404 页不同才算存在。
+    dict_paths = _dict_lines("dir_paths.txt")
+    if dict_paths and len(dict_paths) > 60:
+        shard = zlib.crc32(host.encode("utf-8", "ignore")) % (len(dict_paths) // 60)
+        dict_paths = dict_paths[shard * 60:(shard + 1) * 60]
+    extra.extend((p, "目录字典命中(%s)" % p, _chk_dict_path)
+                 for p in dict_paths)
     hits = []
     for path, name, check in tuple(SENSITIVE_PATHS) + tuple(extra):
         try:
@@ -6316,18 +6476,33 @@ class Engine(object):
                      lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
                     ("GitHub代码泄露", 'site:github.com "%s"' % d,
                      lambda u: "github.com" in _url_host(u)),
-                    # 敏感文档挖掘（被动：搜索引擎已收录的 pdf/doc/xls 常含
-                    # 内部通讯录/表单/报告；zip/rar/sql 是被搜索引擎误收录的备份）
+                    # 敏感文件 dork 全类型覆盖：文档/表格/压缩包/数据库/备份/
+                    # 配置/日志/虚拟机镜像——搜索引擎已收录的就是公开暴露面
                     ("敏感文档(搜索引擎已收录)",
-                     'site:%s (filetype:pdf OR filetype:doc OR filetype:docx OR filetype:xls OR filetype:xlsx)' % d,
+                     'site:%s (filetype:pdf OR filetype:doc OR filetype:docx OR filetype:xls OR filetype:xlsx OR filetype:ppt OR filetype:pptx OR filetype:txt OR filetype:csv OR filetype:rtf OR filetype:html)' % d,
                      lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
-                    ("疑似泄露文件(搜索引擎已收录)",
-                     'site:%s (filetype:zip OR filetype:rar OR filetype:sql OR filetype:bak OR filetype:swp)' % d,
+                    ("源码文件(搜索引擎已收录)",
+                     'site:%s (filetype:php OR filetype:asp OR filetype:aspx OR filetype:jsp OR filetype:cgi OR filetype:java OR filetype:py OR filetype:json)' % d,
+                     lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
+                    ("数据库与备份(搜索引擎已收录)",
+                     'site:%s (filetype:sql OR filetype:mdb OR filetype:bak OR filetype:backup OR filetype:old OR filetype:swp OR filetype:swo)' % d,
+                     lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
+                    ("压缩包与镜像(搜索引擎已收录)",
+                     'site:%s (filetype:zip OR filetype:rar OR filetype:7z OR filetype:tar OR filetype:gz OR filetype:ova OR filetype:ovf)' % d,
+                     lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
+                    ("配置与日志(搜索引擎已收录)",
+                     'site:%s (filetype:env OR filetype:ini OR filetype:conf OR filetype:cfg OR filetype:xml OR filetype:log OR filetype:yml OR filetype:yaml)' % d,
+                     lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
+                    ("目录列表(索引页暴露)",
+                     'site:%s intitle:index.of' % d,
+                     lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
+                    ("配置文件(搜索引擎已收录)",
+                     'site:%s (filetype:env OR filetype:ini OR filetype:conf OR filetype:xml OR filetype:log)' % d,
                      lambda u, d=d: _url_host(u).endswith("." + d) or _url_host(u) == d),
             ):
                 time.sleep(0.8)   # 引擎节奏
                 n0 = len(self.risk_hints)
-                for u in bing_dork_urls(query):
+                for u in search_dork_urls(query):
                     if u in seen:
                         continue
                     # Bing 的 site: 语法会漏进无关域名的结果，逐条校验归属

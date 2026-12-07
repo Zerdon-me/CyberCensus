@@ -29,7 +29,7 @@ jobs:
 
       - name: Build single-file EXE
         run: |
-          pyinstaller --onefile --windowed --name CyberCensus --icon docs/logo.ico --add-data "docs/logo.png;docs" --add-data "docs/logo-dark.png;docs" --add-data "fingerprint.json;." --collect-all customtkinter --collect-all pypinyin asm_gui.pyw
+          pyinstaller --onefile --windowed --name CyberCensus --icon docs/logo.ico --add-data "docs/logo.png;docs" --add-data "docs/logo-dark.png;docs" --add-data "fingerprint.json;." --add-data "dicts;dicts" --collect-all customtkinter --collect-all pypinyin asm_gui.pyw
 
       - name: Build standalone wafw00f
         run: |
@@ -117,7 +117,7 @@ jobs:
 
       - name: Build single-file EXE (32-bit)
         run: |
-          python -m PyInstaller --noconfirm --onefile --windowed --name CyberCensus --icon docs/logo.ico --add-data "docs/logo.png;docs" --add-data "docs/logo-dark.png;docs" --add-data "fingerprint.json;." --collect-all customtkinter --collect-all pypinyin asm_gui.pyw
+          python -m PyInstaller --noconfirm --onefile --windowed --name CyberCensus --icon docs/logo.ico --add-data "docs/logo.png;docs" --add-data "docs/logo-dark.png;docs" --add-data "fingerprint.json;." --add-data "dicts;dicts" --collect-all customtkinter --collect-all pypinyin asm_gui.pyw
 
       - name: Build standalone wafw00f (32-bit)
         run: |
@@ -239,3 +239,4 @@ jobs:
             dist/CyberCensus-linux-x86_64.tar.gz
             dist/SHA256SUMS-linux.txt
           body_path: release_body.md
+
