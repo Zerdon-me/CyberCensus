@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberCensus · 暴露面测绘控制台</title>
+<style>
+:root{
+  --bg:#0d1117; --panel:#161b22; --card:#1c2129; --stroke:#2d333b;
+  --text:#e6edf3; --dim:#8b949e; --acc:#58a6ff; --good:#3fb950;
+  --warn:#d29922; --bad:#f85149; --mono:ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px}
+header{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--stroke);margin-bottom:16px}
+header h1{font-size:17px;font-weight:600;letter-spacing:.5px}
+header .tag{font-size:12px;color:var(--dim);font-family:var(--mono)}
+header .dot{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+header .dot.run{background:var(--good);box-shadow:0 0 8px var(--good)}
+header .dot.pause{background:var(--warn)}
+.card{background:var(--card);border:1px solid var(--stroke);border-radius:10px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:12px;color:var(--dim);margin-bottom:6px}
+input,select{background:var(--panel);border:1px solid var(--stroke);color:var(--text);border-radius:8px;padding:9px 12px;font-size:14px;width:100%;outline:none}
+input:focus{border-color:var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.row>div{flex:1;min-width:150px}
+.btn{border:1px solid var(--stroke);background:var(--panel);color:var(--text);border-radius:8px;padding:9px 18px;font-size:14px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--acc);color:var(--acc)}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#04121f;font-weight:600}
+.btn.primary:hover{opacity:.9;color:#04121f}
+.btn.danger{color:var(--bad);border-color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.modes{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.mode{flex:1;min-width:120px;border:1px solid var(--stroke);border-radius:8px;padding:10px;cursor:pointer;text-align:center;background:var(--panel)}
+.mode b{display:block;font-size:13px}
+.mode span{font-size:11px;color:var(--dim)}
+.mode.on{border-color:var(--acc);background:#12233b}
+.mode.on b{color:var(--acc)}
+#prog{height:6px;background:var(--panel);border-radius:3px;margin:10px 0 6px;overflow:hidden}
+#prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .6s}
+#stat{font-family:var(--mono);font-size:12px;color:var(--dim)}
+#log{background:#0a0e13;border:1px solid var(--stroke);border-radius:8px;height:300px;overflow-y:auto;padding:10px;font-family:var(--mono);font-size:12px;white-space:pre-wrap}
+.l-h{color:var(--acc)}.l-+{color:var(--good)}.l-!{color:var(--bad)}.l-*{color:var(--text)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--dim);text-align:left;font-weight:500;padding:6px 8px;border-bottom:1px solid var(--stroke);font-size:12px}
+td{padding:6px 8px;border-bottom:1px solid #21262d;font-family:var(--mono)}
+tr:hover td{background:#1a2028}
+.c-确认{color:var(--good)}.c-疑似{color:var(--warn)}.c-存疑{color:var(--dim)}
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;border:1px solid var(--stroke)}
+#files a{color:var(--acc);text-decoration:none;margin-right:14px;font-family:var(--mono);font-size:12px}
+h2{font-size:14px;font-weight:600;margin-bottom:10px;color:var(--text)}
+.notice{font-size:12px;color:var(--dim);margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="dot" id="dot"></div>
+  <h1>CyberCensus</h1><span class="tag">Internet Exposure Mapping · <span id="ver"></span></span>
+  <span style="flex:1"></span>
+  <span class="tag" id="state">idle</span>
+</header>
+
+<div class="card">
+  <label>测绘目标 —— 单位名称 / 域名 / IP / 网段（空格或逗号分隔多个）</label>
+  <div class="row">
+    <div style="flex:3"><input id="target" placeholder="输入你要查询的公司名称 / 域名 / IP"></div>
+    <div style="max-width:130px"><select id="threads"><option>10</option><option selected>20</option><option>30</option><option>50</option></select></div>
+    <button class="btn primary" id="start">▶ 开始测绘</button>
+  </div>
+  <div class="modes" id="modes"></div>
+  <div class="notice">被动=零触碰第三方数据 · 标准=锚点探测 · 复核=疑似资产存活复核 · 主动=端口+敏感路径+UDP（需授权）</div>
+  <div class="notice" id="authline" style="display:none">
+    <label style="display:inline;cursor:pointer"><input type="checkbox" id="auth" style="width:auto"> 我已获得目标书面授权（主动模式必勾）</label>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button class="btn" id="pause" disabled>⏸ 暂停</button>
+    <button class="btn" id="resume" disabled>▶ 继续</button>
+    <button class="btn danger" id="stop" disabled>⏹ 停止并输出</button>
+    <span style="flex:1"></span>
+    <span id="stat"></span>
+  </div>
+  <div id="prog"><i></i></div>
+  <div id="log"></div>
+</div>
+
+<div class="card">
+  <h2>资产台账 <span class="tag" id="acount" style="font-weight:400"></span></h2>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>分级</th><th>主机</th><th>IP</th><th>端口</th><th>标题</th><th>技术</th><th>敏感</th><th>来源</th></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table></div>
+</div>
+
+<div class="card" id="files" style="display:none">
+  <h2>输出文件</h2>
+  <div id="flist"></div>
+</div>
+
+<script>
+const Q = new URLSearchParams(location.search);
+const TOK = Q.get("token") || sessionStorage.getItem("cc_tok") || "";
+if (TOK) sessionStorage.setItem("cc_tok", TOK);
+const H = {"X-Auth-Token": TOK, "Content-Type": "application/json"};
+let logCursor = 0, mode = "standard", lastState = "";
+
+const MODES = [
+  ["passive","被动","零触碰"],
+  ["standard","标准","锚点探测"],
+  ["verify","复核","存活复核"],
+  ["active","主动","端口+敏感路径"],
+];
+document.getElementById("modes").innerHTML = MODES.map(m =>
+  `<div class="mode${m[0]==="standard"?" on":""}" data-m="${m[0]}"><b>${m[1]}</b><span>${m[2]}</span></div>`).join("");
+document.querySelectorAll(".mode").forEach(el => el.onclick = () => {
+  document.querySelectorAll(".mode").forEach(x => x.classList.remove("on"));
+  el.classList.add("on"); mode = el.dataset.m;
+  document.getElementById("authline").style.display = mode === "active" ? "block" : "none";
+});
+document.getElementById("authline").style.display = "none";
+
+async function api(p, body) {
+  const r = await fetch(p, body ? {method:"POST", headers:H, body:JSON.stringify(body)} : {headers:H});
+  if (r.status === 401) { document.body.innerHTML = "<p style='padding:40px'>token 无效——用启动输出里的 token 访问：?token=...</p>"; throw 0; }
+  return r.json();
+}
+function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+
+async function tick() {
+  try {
+    const st = await api("/api/status");
+    document.getElementById("ver").textContent = st.version;
+    document.getElementById("state").textContent = st.state;
+    const run = ["running","paused","stopping"].includes(st.state);
+    document.getElementById("dot").className = "dot" + (st.state==="running"?" run":st.state==="paused"?" pause":"");
+    document.getElementById("start").disabled = run;
+    document.getElementById("stop").disabled = !run;
+    document.getElementById("pause").disabled = !run || st.paused;
+    document.getElementById("resume").disabled = !(run && st.paused);
+    const [p, t] = st.progress || [0, ""];
+    document.querySelector("#prog i").style.width = p + "%";
+    document.getElementById("stat").textContent =
+      (p ? p + "% " : "") + (t || "") + (st.elapsed ? " · " + Math.round(st.elapsed) + "s" : "") + (st.paused ? " · 已暂停" : "");
+    const lg = await api("/api/log?since=" + logCursor);
+    if (lg.items.length) {
+      const el = document.getElementById("log");
+      el.insertAdjacentHTML("beforeend", lg.items.map(i =>
+        `<span class="l-${esc(i.l)}">[${esc(i.l)}] ${esc(i.m)}</span>\n`).join(""));
+      logCursor = lg.total; el.scrollTop = el.scrollHeight;
+    }
+    if (run || st.state === "done") {
+      const as = await api("/api/assets");
+      document.getElementById("acount").textContent = as.assets.length ? `（${as.assets.length} 条）` : "";
+      document.getElementById("tbody").innerHTML = as.assets.slice(0, 200).map(a =>
+        `<tr><td><span class="c-${esc(a.confidence)}">${esc(a.confidence)}</span></td>` +
+        `<td>${esc(a.host)}</td><td>${esc(a.ip)}</td><td>${esc(a.port)}</td>` +
+        `<td>${esc((a.title||"").slice(0,40))}</td><td>${esc((a.tech||"").slice(0,30))}</td>` +
+        `<td>${a.findings||""}</td><td>${esc(a.source)}</td></tr>`).join("");
+    }
+    const rep = await api("/api/report");
+    if (rep.files.length) {
+      document.getElementById("files").style.display = "block";
+      document.getElementById("flist").innerHTML = rep.files.map(f =>
+        `<a href="/download/${encodeURIComponent(f)}?token=${encodeURIComponent(TOK)}">⬇ ${esc(f)}</a>`).join("");
+    }
+    lastState = st.state;
+  } catch (e) { if (e !== 0) console.warn(e); }
+  setTimeout(tick, 2000);
+}
+
+document.getElementById("start").onclick = async () => {
+  const body = {target: document.getElementById("target").value, mode, threads: +document.getElementById("threads").value};
+  if (mode === "active") body.authorized = document.getElementById("auth").checked;
+  const r = await api("/api/scan", body);
+  if (!r.ok) alert(r.msg); else { logCursor = 0; document.getElementById("log").textContent = ""; }
+};
+document.getElementById("pause").onclick = () => api("/api/pause", {});
+document.getElementById("resume").onclick = () => api("/api/resume", {});
+document.getElementById("stop").onclick = () => api("/api/stop", {});
+tick();
+</script>
+</body>
+</html>
