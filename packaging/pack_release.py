@@ -19,6 +19,7 @@
 
 import argparse
 import hashlib
+import io
 import os
 import shutil
 import subprocess
@@ -168,9 +169,23 @@ def main():
     exe = os.path.join(DIST, "CyberCensus.exe")
     if not args.skip_exe:
         print("== 构建 CyberCensus.exe ==")
+        # 动态生成版本资源文件：Windows 资源管理器把 exe 当"有版本的二进制"，
+        # 同名覆盖安装后图标缓存失效更可靠（用户反馈显示默认图标的问题）
+        sys.path.insert(0, ROOT)
+        import cybercensus
+        ver = cybercensus.__version__
+        vparts = [int(x) for x in ver.split(".")[:3]] + [0]
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from pack_version_template import VERSION_INFO_TEMPLATE
+        vfile = os.path.join(ROOT, "packaging", "version_info.txt")
+        with io.open(vfile, "w", encoding="utf-8") as f:
+            f.write(VERSION_INFO_TEMPLATE.format(
+                fv=",".join(str(x) for x in vparts),
+                pv=ver))
         cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile",
                "--windowed", "--name", "CyberCensus",
                "--icon", os.path.join(ROOT, "docs", "logo.ico"),
+               "--version-file", vfile,
                "--add-data", "docs/logo.png;docs",
                "--add-data", "docs/logo-dark.png;docs",
                "--add-data", "fingerprint.json;.",
