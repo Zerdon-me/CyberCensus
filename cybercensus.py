@@ -55,7 +55,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.21.1"
+__version__ = "0.21.2"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
