@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.22.0"
+__version__ = "0.22.1"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -914,7 +914,7 @@ def extract_tracking_ids(text, limit=12):
                 return out
     return out
 
-# 指纹库（借鉴 ARL/ShuiZe/Goby 的国产组件覆盖）：
+# 指纹库（融合社区常见指纹库的国产组件覆盖）：
 # (显示名, 页面特征列表)；特征为空表示靠 Server 头识别
 TECH_MARKERS = [
     # 通用框架/语言
@@ -3880,12 +3880,12 @@ def _banner_version(banner):
 
 
 def grab_banner(ip, port, timeout=3):
-    """端口 Banner 抓取：轻量服务识别（借鉴 Goby/ARL 的服务版本识别）。
+    """端口 Banner 抓取：轻量服务识别（轻量服务版本识别）。
 
     不依赖 nmap：对 Web 端口发 HEAD，对 Redis 发 PING，其余直接读欢迎语
     （SSH/FTP/SMTP/MySQL 等都会主动吐版本横幅）。返回首行文本或空串。
     """
-    # 协议探针（借鉴 Goby 的服务识别）：发送最小协议请求读回版本信息
+    # 协议探针：发送最小协议请求读回版本信息
     def _http_get_probe(ip):
         return ("GET / HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n" % ip).encode()
 
@@ -4554,7 +4554,7 @@ class Engine(object):
         for name in self.names:
             # 搜索多轮：候选域名 + 摘要里的备案号/信用代码/邮箱（A 级锚点）。
             # - name+"官网"：简称/短名提高官网命中率
-            # - name+"ICP备案"：从备案信息页摘要吸收备案号（ENscan 备案维度的免费等效）
+            # - name+"ICP备案"：从备案信息页摘要吸收备案号
             intl = _is_ascii_name(name) and _is_intl_query(name)
             lookups = [search_engine_lookup(name)]
             if intl:
@@ -7389,7 +7389,7 @@ class Engine(object):
         return "\n".join(L)
 
     def _md_source_stats(self):
-        """来源贡献统计：每个网站/工具/平台各找到多少资产（学习 ARL 的来源面板）。"""
+        """来源贡献统计：每个网站/工具/平台各找到多少资产（商业平台式来源面板）。"""
         if not self.source_stats:
             return ""
         L = ["## 来源贡献统计\n",
@@ -7953,9 +7953,9 @@ class Engine(object):
         return "\n".join(L)
 
 
-    # ---- 5.1 HTML 报告（借鉴 ARL/Yakit 的 Web 交付形态，自包含单文件） ----
+    # ---- 5.1 HTML 报告（自包含单文件 Web 交付） ----
     def _svg_graph(self, rows, max_domains=8, max_ips=10):
-        """资产关系图：主体 → 域名 → IP（Yakit 资产地图的轻量实现）。
+        """资产关系图：主体 → 域名 → IP。
 
         纯 SVG 字符串输出，无外部依赖。域名/ IP 按归属资产聚合。
         """
@@ -9028,7 +9028,7 @@ def build_parser():
     p.add_argument("--resume", default="", metavar="FILE",
                    help="从断点文件继续扫描（「停止并输出」自动保存的 checkpoint_*.json）")
     p.add_argument("--web", action="store_true",
-                   help="启动 Web 控制台（ARL 灯塔式：部署在服务器端口上浏览器操作）")
+                   help="启动 Web 控制台（部署在服务器端口上浏览器操作）")
     p.add_argument("--web-host", default="127.0.0.1", dest="web_host",
                    help="Web 控制台监听地址（对外用 0.0.0.0）")
     p.add_argument("--web-port", type=int, default=5000, dest="web_port",
@@ -9300,7 +9300,7 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
     # 增量监控：与输出目录中的上一轮基线对比（新资产/新端口/新敏感发现告警）
     baseline_diff = eng.diff_baseline()
     eng.save_baseline()
-    # 完成通知（ARL-Next 式 Webhook 告警）
+    # 完成通知（Webhook 告警）
     hook = getattr(args, "webhook", "") or ""
     if hook:
         counts = {"确认": 0, "疑似": 0, "存疑": 0}
@@ -9434,7 +9434,7 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
 
 
 # ---------------------------------------------------------------------------
-# 定时巡航（ARL 式多目标任务）
+# 定时巡航（多目标任务）
 #
 # tasks.json:
 #   {"tasks": [
@@ -9917,7 +9917,7 @@ def main():
     if getattr(args, "scan_asn", False):
         args.active = True
 
-    # Web 控制台模式（ARL 灯塔式部署）：独立进程，阻塞监听
+    # Web 控制台模式：独立进程，阻塞监听
     if getattr(args, "web", False):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import webapp

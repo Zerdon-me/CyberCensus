@@ -56,21 +56,108 @@ python3 -m venv .venv
 ./.venv/bin/pip install -U pip
 ./.venv/bin/pip install -r requirements-cli.txt
 echo
-echo "安装完成：./cybercensus -n \\"单位名称\\""
+echo "安装完成：./start.sh 直接启动 Web 控制台，或 ./cybercensus 命令行使用"
 echo "仅限自有资产或已获书面授权的目标使用。"
 """
 
-README = """CyberCensus Linux 版（命令行）
-================================
+# 一键启动（CyberStrikeAI 式体验）：环境检查 → 依赖缺啥装啥 → 启动 Web 控制台。
+# 无参数 = 启动 Web；带参数 = 透传给 cybercensus CLI。
+START = """#!/usr/bin/env bash
+# CyberCensus 一键启动：./start.sh [update | CLI 参数]
+#   ./start.sh              → 检查环境 → 启动 Web 控制台（端口 $CC_WEB_PORT，默认 5000）
+#   ./start.sh update       → 升级 Python 依赖 + 检查增强引擎
+#   ./start.sh -n "单位名称"  → 命令行模式（参数原样透传）
+set -e
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$here"
 
-1. 首次运行先装依赖：./install.sh
-2. 之后直接用：./cybercensus -n "单位名称"
-3. tools/ 里自带 subfinder / httpx / nuclei，程序会自动调用，
-   不需要配置 PATH。
-4. nuclei-templates/ 是官方模板，nuclei 会自动使用。
-5. 需要图形界面时，在装了桌面环境的 Linux 上运行：
-   pip3 install customtkinter && python3 asm_gui.pyw
-   （部分发行版还需要先安装 python3-tk）
+echo "== CyberCensus 环境检查 =="
+
+# 1) Python 3.8+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "[!] 未找到 python3。Ubuntu/Debian: sudo apt install -y python3 python3-venv python3-pip"
+  echo "    CentOS/RHEL:      sudo yum install -y python3"
+  exit 1
+fi
+if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,8) else 1)'; then
+  echo "[!] 需要 Python 3.8+，当前 $(python3 -V)"
+  exit 1
+fi
+echo "[+] python3 $(python3 -V | cut -d' ' -f2)"
+
+# 2) 虚拟环境（不污染系统；已存在则复用）
+if [ ! -x "$here/.venv/bin/python" ]; then
+  echo "[*] 首次运行：创建虚拟环境 .venv ..."
+  python3 -m venv .venv || {
+    echo "[!] 创建失败——缺 python3-venv。Ubuntu: sudo apt install -y python3-venv"
+    exit 1
+  }
+  FIRST_RUN=1
+fi
+VPY="$here/.venv/bin/python"
+"$VPY" -m ensurepip -q 2>/dev/null || true
+
+# 3) 依赖检查：三个核心包全在就秒过，缺哪个补装哪个
+MISSING=""
+"$VPY" -c "import dns.resolver" 2>/dev/null || MISSING="$MISSING dnspython"
+"$VPY" -c "import cryptography" 2>/dev/null || MISSING="$MISSING cryptography"
+"$VPY" -c "import pypinyin" 2>/dev/null || MISSING="$MISSING pypinyin"
+if [ -n "$MISSING" ]; then
+  echo "[*] 缺少依赖:$MISSING —— 安装 requirements-cli.txt ..."
+  "$VPY" -m pip install -q -U pip 2>/dev/null || true
+  "$VPY" -m pip install -q -r "$here/requirements-cli.txt" \\
+    || { echo "[!] 依赖安装失败（离线机器可 pip download 后离线装）"; exit 1; }
+  echo "[+] 依赖安装完成"
+else
+  echo "[+] 依赖已就绪（跳过安装）"
+fi
+
+# 4) 增强引擎（tools/ 已自带则跳过；缺了提示可选更新）
+if [ -x "$here/tools/nuclei" ]; then
+  echo "[+] 增强引擎已就绪（subfinder/httpx/nuclei 自带）"
+else
+  echo "[-] tools/ 不完整：./start.sh update 可补齐（可选，不影响被动采集）"
+fi
+
+case "${1:-}" in
+  update)
+    echo "== 更新依赖与增强引擎 =="
+    "$VPY" -m pip install -q -U -r "$here/requirements-cli.txt" || true
+    exec "$VPY" "$here/cybercensus.py" --update-engines
+    ;;
+  "")
+    PORT="${CC_WEB_PORT:-5000}"
+    HOST="${CC_WEB_HOST:-0.0.0.0}"
+    echo "== 启动 Web 控制台 http://$HOST:$PORT （Token 见启动输出）=="
+    exec "$VPY" "$here/cybercensus.py" --web --web-host "$HOST" --web-port "$PORT"
+    ;;
+  *)
+    exec "$VPY" "$here/cybercensus.py" "$@"
+    ;;
+esac
+"""
+
+README = """CyberCensus Linux 版（Web 控制台 + 命令行）
+============================================
+
+一键启动（推荐，CyberStrikeAI 式体验）：
+
+    ./start.sh
+
+会自动检查 python3/虚拟环境/依赖（缺什么装什么，全齐秒过），
+然后启动 Web 控制台：浏览器访问 http://服务器IP:5000/?token=<启动时打印的Token>
+网页上输入目标 → 选模式 → 开始/暂停/继续/停止 → 实时日志与资产台账 → 下载报告。
+改端口：CC_WEB_PORT=8080 ./start.sh
+
+命令行方式（等价）：
+
+    ./start.sh -n "单位名称"          # 透传 CLI 参数
+    ./cybercensus -d example.com     # 直接命令行
+    ./start.sh update                # 升级依赖 + 检查增强引擎
+
+tools/ 里自带 subfinder / httpx / nuclei，程序自动调用，不需要配 PATH。
+nuclei-templates/ 是官方模板，nuclei 会自动使用。
+需要图形界面时（带桌面的 Linux）：pip3 install customtkinter && python3 asm_gui.pyw
 
 仅限自有资产或已获书面授权的目标使用。
 """
@@ -149,6 +236,7 @@ def main():
 
     _write(os.path.join(pkg, "cybercensus"), WRAPPER, 0o755)
     _write(os.path.join(pkg, "install.sh"), INSTALL, 0o755)
+    _write(os.path.join(pkg, "start.sh"), START, 0o755)
     _write(os.path.join(pkg, "使用说明.txt"), README)
 
     tar_path = os.path.join(DIST, NAME + ".tar.gz")
