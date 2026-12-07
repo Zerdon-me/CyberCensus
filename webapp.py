@@ -4,9 +4,9 @@
 webapp.py —— CyberCensus Web 控制台（Linux 服务器部署 / 浏览器操作）
 
 用法：
-    python3 cybercensus.py --web --web-host 0.0.0.0 --web-port 5000
+    python3 cybercensus.py --web --web-host 0.0.0.0 --web-port 12345
 或
-    python3 webapp.py                       # 默认 127.0.0.1:5000
+    python3 webapp.py                       # 默认 127.0.0.1:12345
     python3 webapp.py --port 8080 --host 0.0.0.0 --token mysecret
 
 设计（部署在服务器端口上）：
@@ -393,14 +393,14 @@ class Handler(BaseHTTPRequestHandler):
 
 TOKEN = ""
 HOST = "127.0.0.1"
-PORT = 5000
+PORT = 12345
 
 
 def main():
     global TOKEN, HOST, PORT
     p = argparse.ArgumentParser(description="CyberCensus Web 控制台")
     p.add_argument("--host", default="127.0.0.1", help="监听地址（对外用 0.0.0.0）")
-    p.add_argument("--port", type=int, default=5000, help="监听端口（默认 5000）")
+    p.add_argument("--port", type=int, default=12345, help="监听端口（默认 12345）")
     p.add_argument("--token", default="", help="访问令牌（缺省随机生成并打印）")
     a = p.parse_args()
     HOST, PORT = a.host, a.port
