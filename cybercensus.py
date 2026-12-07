@@ -55,7 +55,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.21.2"
+__version__ = "0.21.3"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3028,6 +3028,20 @@ def rapiddns_sameip(ip, timeout=20):
     return hosts
 
 
+def _fmt_host_sample(items, n=3):
+    """日志展示样例主机/域名：'得到 3 个（a.com、b.com、c.com 等 N 个）'。
+
+    items 可以是 dict（取键）、set/list——统一排序取前 n 个，超过 n 补总数。
+    """
+    keys = list(items.keys()) if isinstance(items, dict) else list(items)
+    if not keys:
+        return ""
+    sample = "、".join(sorted(str(k) for k in keys)[:n])
+    if len(keys) > n:
+        sample += " 等 %d 个" % len(keys)
+    return sample
+
+
 def _gather_subdomain_sources(domain, timeout=25):
     """并行跑全部无 Key 被动子域源（平台间互不阻塞，任一失败不影响其它）。
 
@@ -4700,7 +4714,8 @@ class Engine(object):
             allsubs = set()
             for name, items in srcs.items():
                 if items:
-                    log("  %s 得到 %d 个" % (name, len(items)))
+                    log("  %s 得到 %d 个（%s）" % (name, len(items),
+                        _fmt_host_sample(items)))
                 if isinstance(items, dict):
                     ht.update(items)
                     allsubs |= set(items)
@@ -4710,7 +4725,8 @@ class Engine(object):
             if not getattr(self.args, "no_brute", False) and d not in self.anchor["weak_domains"]:
                 bt = brute_subdomains(d)
                 if bt:
-                    log("  DNS字典 得到 %d 个" % len(bt))
+                    log("  DNS字典 得到 %d 个（%s）"
+                        % (len(bt), _fmt_host_sample(bt)))
                     ht.update(bt)
                     allsubs |= set(bt)
             allsubs.add(d)
@@ -4790,7 +4806,8 @@ class Engine(object):
             progress(33, "备案号反查：%s" % b)
             hosts = bing_beian_search(b)
             if hosts:
-                log("备案号反查(%s): 搜索引擎命中 %d 个站点" % (b, len(hosts)), "+")
+                log("备案号反查(%s): 搜索引擎命中 %d 个站点（%s）"
+                    % (b, len(hosts), _fmt_host_sample(hosts)), "+")
                 for h in hosts:
                     a = self.add_asset(h, None, None, source="search:beian")
                     if not a.prov_beian:
@@ -4806,14 +4823,24 @@ class Engine(object):
                         return True
             return False
 
+        # 候选/反查自验证总预算：每个候选都要走一次搜索引擎赛跑（≤20 秒），
+        # 候选一多这个阶段能拖好几分钟（v0.21.2 实测 34% 卡顿的根因）。
+        # 超预算后跳过剩余验证项——只少做验证，不影响已有结果。
+        _ver_deadline = time.monotonic() + 180
+        _ver_skipped = 0
+
         for b in sorted(self._beian_candidates):
             if b in self.anchor["beian"]:
+                continue
+            if time.monotonic() > _ver_deadline:
+                _ver_skipped += 1
                 continue
             progress(33, "备案号候选自验证：%s" % b)
             hosts = bing_beian_search(b)
             if _hosts_known(hosts):
                 self.anchor["beian"].add(b)
-                log("摘要备案号候选验证通过（反查含已知域名）: %s" % b, "+")
+                log("摘要备案号候选验证通过（反查含已知域名）: %s（%s）"
+                    % (b, _fmt_host_sample(hosts)), "+")
                 for h in hosts:
                     a = self.add_asset(h, None, None, source="search:beian")
                     if not a.prov_beian:
@@ -4825,7 +4852,10 @@ class Engine(object):
         for code in sorted(self._code_candidates):
             if code in self.anchor["credit_codes"]:
                 continue
-            progress(34, "信用代码候选自验证")
+            if time.monotonic() > _ver_deadline:
+                _ver_skipped += 1
+                continue
+            progress(34, "信用代码候选自验证：%s" % code)
             hosts = bing_exact_hosts('"%s"' % code)[:5]
             if _hosts_known(hosts):
                 self.anchor["credit_codes"].add(code)
@@ -4836,7 +4866,10 @@ class Engine(object):
         # 统一社会信用代码反查（A 级证据，无 Key 通道）：锚点代码 → 搜索引擎
         # 找提到该代码的站点 → 探测首页确认页面真的含此代码 → 入正式锚点
         for code in sorted(set(self.anchor["credit_codes"])):
-            progress(34, "信用代码反查")
+            if time.monotonic() > _ver_deadline:
+                _ver_skipped += 1
+                continue
+            progress(34, "信用代码反查：%s" % code)
             hosts = bing_exact_hosts('"%s"' % code)[:5]
             if not hosts:
                 continue
@@ -4844,15 +4877,23 @@ class Engine(object):
             for h in hosts:
                 if h in self.domains:
                     continue
+                if time.monotonic() > _ver_deadline:
+                    _ver_skipped += 1
+                    break
                 progress(34, "信用代码验证：%s" % h)
                 for scheme, port in (("https", 443), ("http", 80)):
-                    info = http_probe(h, port, scheme, timeout=self.args.timeout)
+                    info = http_probe(h, port, scheme,
+                                      timeout=min(self.args.timeout, 6))
                     if info.get("status") in ("", None):
                         continue
                     if info.get("credit_code") == code:
                         self._add_verified_domain(h)
                         log("  信用代码验证通过: %s" % h, "+")
                         break
+
+        if _ver_skipped:
+            log("候选自验证时间预算（180 秒）用尽，跳过 %d 个剩余验证项"
+                "（不影响已确认结果，仅少做验证）" % _ver_skipped, "!")
 
         # IP 反查（输入 IP ∪ 锚点域名 IP——目标自己的 IP 也要做反查/情报）
         all_ips = set(self.input_ips) | set(self.anchor["ips"])
