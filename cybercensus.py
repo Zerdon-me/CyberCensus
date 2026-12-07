@@ -55,7 +55,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.21.0"
+__version__ = "0.21.1"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3123,15 +3123,28 @@ def bing_exact_hosts(query, timeout=12):
     """搜索引擎精确短语查询 → 命中的站点主机列表（滤掉搜索引擎/聚合站）。
 
     备案号反查、统一社会信用代码反查共用此通道（文档 7.2 的 A 级证据线）。
-    Bing 慢/限流时自动切 360（实测国内更稳）：不再让单个候选卡 30 秒×重试。
+    Bing 与 360 **并行赛跑**（实测单引擎挂起时串行切换要白等 48 秒/候选）：
+    总时限 timeout + 8 秒，谁先出结果用谁，超时两个都弃并记日志。
     """
-    text, hosts = search_engine_lookup(query, timeout=timeout)
-    if not hosts:
-        text2, hosts2 = search_360_lookup(query, timeout=timeout)
-        if hosts2:
-            log("  Bing 无结果/超时，360 补充命中 %d 个" % len(hosts2), "+")
-        hosts = hosts2 or []
-        text = text or text2
+    from concurrent.futures import ThreadPoolExecutor
+    deadline = timeout + 8
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_bing = ex.submit(search_engine_lookup, query, timeout)
+        f_360 = ex.submit(search_360_lookup, query, timeout)
+        text, hosts = "", []
+        try:
+            for f in as_completed([f_bing, f_360], timeout=deadline):
+                try:
+                    t, hs = f.result()
+                except Exception:
+                    continue
+                if hs:
+                    if f is f_360 and not hosts:
+                        log("  360 先出结果（Bing 慢/无结果），采用 360 通道", "+")
+                    text, hosts = t, hs
+                    break           # 有结果即收，不再等另一路
+        except FuturesTimeoutError:
+            log("  搜索引擎双通道均超时（%d 秒）: %s" % (deadline, query[:40]), "!")
     out = []
     seen = set()
     for h in hosts:
