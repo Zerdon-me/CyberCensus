@@ -55,7 +55,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.21.5"
+__version__ = "0.21.6"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3031,6 +3031,28 @@ def crtsh_recursive_subdomains(domain, timeout=30):
     return subs
 
 
+def _ptr_raw(ip):
+    """gethostbyaddr 原始调用（供带超时的 _ptr_name 在工作线程执行）。
+
+    返回 (主机名, 是否超时)——gethostbyaddr 抛异常多为"无 PTR 记录"，
+    不算超时；超时由 _ptr_name 的 result(timeout) 判定。
+    """
+    try:
+        name = socket.gethostbyaddr(ip)[0].strip().lower().rstrip(".")
+        return name, False
+    except Exception:
+        return "", False
+
+
+def _ptr_name(ip, timeout=4):
+    """单条 PTR 查询，带超时；返回 (主机名, 是否超时)。"""
+    try:
+        name, timed_out = _DNS_POOL.submit(_ptr_raw, ip).result(timeout=timeout)
+        return name, timed_out
+    except Exception:
+        return "", True
+
+
 def dns_reverse_subdomains(domain, timeout=25, limit=200):
     """对锚点 IP 做 PTR 记录反查挖子域（学习 nmap 的 reverse-DNS 枚举思路）。
 
@@ -3038,15 +3060,22 @@ def dns_reverse_subdomains(domain, timeout=25, limit=200):
     常保留命名痕迹：对锚点 IP 的 /24 邻居做 PTR 查询，命中同根域的挖出来。
     只查 DNS（UDP 53 一次一包），不碰业务端口。
     返回 [(host, ip), ...]。
+
+    单条查询带 4 秒超时（gethostbyaddr 同样没有超时参数——本机 DNS 丢包
+    时一次能挂几分钟，256 个 IP 串行就是无限卡死）；连续 3 条超时判定
+    DNS 不可用，整段中止（ PTR 是锦上添花，不值得为它卡住主流程）。
     """
     out = []
+    consecutive_timeouts = 0
     try:
-        import socket as _s
-        for ip in sorted({ip for ip in _PTR_SCAN_IPS.get(domain, ())})[:256]:
-            try:
-                name = _s.gethostbyaddr(ip)[0].strip().lower().rstrip(".")
-            except Exception:
-                continue
+        ips = sorted({ip for ip in _PTR_SCAN_IPS.get(domain, ())})[:256]
+        for i, ip in enumerate(ips):
+            name, timed_out = _ptr_name(ip)
+            consecutive_timeouts = consecutive_timeouts + 1 if timed_out else 0
+            if consecutive_timeouts >= 3:
+                log("  PTR 反查中止：%s 起 DNS 连续超时（不可用时跳过，不影响主流程）"
+                    % ip, "!")
+                break
             if name and (name == domain or name.endswith("." + domain)):
                 out.append((name, ip))
             if len(out) >= limit:
@@ -4911,7 +4940,10 @@ class Engine(object):
                 allsubs = set(sorted(allsubs)[:500])
             log("  子域汇总 %d 个，逐个补解析（IP 只用于展示，不另发请求）" % len(allsubs))
             progress(31, "子域解析：%s（%d 个）" % (d, len(allsubs)))
-            for h in allsubs:
+            for _hi, h in enumerate(sorted(allsubs)):
+                if _hi and _hi % 20 == 0:
+                    log("  子域解析进度: %d/%d" % (_hi, len(allsubs)))
+                    progress(31, "子域解析 %d/%d" % (_hi, len(allsubs)))
                 ip = ht.get(h, "")
                 if ip:
                     self.sub_map[h] = ip
@@ -5087,6 +5119,10 @@ class Engine(object):
                     continue
                 _PTR_SCAN_IPS[d] = {str(h) for h in net.hosts()}
         for d in ptr_domains:
+            _ptr_n = len(_PTR_SCAN_IPS.get(d, ()))
+            log("PTR 反查: %s 的 /24 邻居 %d 个 IP（DNS 连续超时会自动中止）"
+                % (d, _ptr_n))
+            progress(35, "PTR 反查：%s（%d 个 IP）" % (d, _ptr_n))
             for h, ip in dns_reverse_subdomains(d):
                 if h in self.sub_map or any(
                         h == dd or h.endswith("." + dd) for dd in self.domains):
@@ -5473,9 +5509,15 @@ class Engine(object):
             return a, hits
 
         found = 0
+        done_n = 0
         with ThreadPoolExecutor(max_workers=max(1, min(self.args.threads, 8))) as ex:
             futs = [ex.submit(_job, a) for a in targets]
             for f in as_completed(futs):
+                done_n += 1
+                if done_n == len(futs) or done_n % max(1, len(futs) // 10) == 0:
+                    progress(94, "敏感路径探测 %d/%d" % (done_n, len(futs)))
+                    log("  敏感路径探测进度: %d/%d（每资产约 %d 条规则×60 字典分片）"
+                        % (done_n, len(futs), len(SENSITIVE_PATHS)))
                 try:
                     a, hits = f.result()
                 except Exception:
