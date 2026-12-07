@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+webapp.py —— CyberCensus Web 控制台（Linux 服务器部署 / 浏览器操作）
+
+用法：
+    python3 cybercensus.py --web --web-host 0.0.0.0 --web-port 5000
+或
+    python3 webapp.py                       # 默认 127.0.0.1:5000
+    python3 webapp.py --port 8080 --host 0.0.0.0 --token mysecret
+
+设计（ARL 灯塔式）：
+    - 纯标准库 http.server，无 Flask/FastAPI 依赖——服务器上 pip 装不动也能跑
+    - REST API：任务 CRUD / 启动 / 暂停 / 继续 / 停止 / 断点续扫 / 实时日志 / 台账
+    - Token 认证（X-Auth-Token 头或 ?token= 参数）；默认随机生成并打印
+    - 单页 UI（内嵌，无前端构建链）：目标输入 + 模式选择 + 实时日志 + 资产表
+    - 扫描线程复用 run_pipeline（与 GUI/CLI 同一引擎），断点格式同 GUI
+
+API 概览：
+    GET  /api/status              服务与运行任务状态
+    POST /api/scan                启动扫描 {target, mode, name?, domain?, ip?...}
+    POST /api/pause               暂停当前扫描
+    POST /api/resume              继续（暂停的继续跑 / 断点续扫）
+    POST /api/stop                停止并输出（自动存断点）
+    GET  /api/log?since=N         增量日志
+    GET  /api/assets              当前台账（含分级）
+    GET  /api/report              最近一次输出文件列表
+    GET  /download/<file>         下载报告/CSV
+"""
+import argparse
+import json
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cybercensus as cc   # noqa: E402
+
+APP_VERSION = "web/" + cc.__version__
+MAX_LOG = 4000
+MAX_TARGETS = 20
+
+
+# ----------------------------------------------------------------------------
+# 任务管理器：一个服务同时只跑一个扫描（与 CLI 单进程语义一致）
+# ----------------------------------------------------------------------------
+class ScanJob(object):
+    def __init__(self):
+        self.thread = None
+        self.engine = None
+        self.stop_flag = threading.Event()
+        self.paused = False
+        self.state = "idle"        # idle/running/paused/stopping/done/error
+        self.target_desc = ""
+        self.started_at = 0.0
+        self.finished_at = 0.0
+        self.error = ""
+        self.outdir = ""
+        self.resume_file = ""
+        self.logs = []             # [(ts, level, msg)]
+        self.progress = (0, "")
+        self.output_files = []     # 最近一次 output 的文件路径
+
+    def log(self, msg, level="*"):
+        self.logs.append((time.time(), level, str(msg)))
+        if len(self.logs) > MAX_LOG:
+            del self.logs[:len(self.logs) - MAX_LOG]
+
+
+JOB = ScanJob()
+JOB_LOCK = threading.Lock()
+
+
+def _start_scan(payload):
+    """启动扫描线程。payload: {target, mode, name, domain, ip, threads, out}"""
+    if JOB.thread and JOB.thread.is_alive():
+        return False, "已有任务在运行（%s）" % JOB.target_desc
+    text = (payload.get("target") or "").strip()
+    names, domains, ips = [], set(), set()
+    if text:
+        n2, d2, i2, errs = cc.parse_targets(text)
+        if errs:
+            return False, "目标解析失败: %s" % "；".join(errs[:3])
+        names += n2
+        domains |= d2
+        ips |= i2
+    for n in (payload.get("name") or "").split(","):
+        if n.strip():
+            names.append(n.strip())
+    for d in (payload.get("domain") or "").split(","):
+        if d.strip():
+            domains.add(d.strip().lower())
+    for i in (payload.get("ip") or "").split(","):
+        if i.strip():
+            ips.add(i.strip())
+    if not (names or domains or ips):
+        return False, "缺少目标：target / name / domain / ip 至少一项"
+    if len(names) + len(domains) + len(ips) > MAX_TARGETS:
+        return False, "目标过多（上限 %d 个），分批扫描" % MAX_TARGETS
+
+    mode = payload.get("mode") or "standard"
+    if mode not in ("passive", "standard", "verify", "active"):
+        return False, "mode 必须是 passive/standard/verify/active"
+    if mode == "active" and not payload.get("authorized"):
+        return False, "主动扫描需确认已获书面授权（authorized: true）"
+
+    args = cc.build_args(mode, platforms=[],
+                         threads=int(payload.get("threads") or 20),
+                         out=payload.get("out") or "cybercensus_out")
+    args.udp = bool(payload.get("udp"))   # build_args 已含 active 约束
+
+    outdir = args.out
+    resume = payload.get("resume") or ""
+    if not resume:
+        # 默认续扫：输出目录里最新断点
+        try:
+            cps = [os.path.join(outdir, n) for n in os.listdir(outdir)
+                   if n.startswith("checkpoint_") and n.endswith(".json")]
+            resume = max(cps, key=os.path.getmtime) if cps else ""
+        except Exception:
+            resume = ""
+
+    desc = "%s%s%s" % ("名称" + str(names) if names else "",
+                       "域" + str(domains) if domains else "",
+                       "IP" + str(ips) if ips else "") or "unknown"
+
+    JOB.stop_flag.clear()
+    JOB.paused = False
+    JOB.state = "running"
+    JOB.target_desc = desc
+    JOB.started_at = time.time()
+    JOB.finished_at = 0.0
+    JOB.error = ""
+    JOB.outdir = outdir
+    JOB.resume_file = resume
+    JOB.logs = []
+    JOB.output_files = []
+    if resume:
+        JOB.log("从断点继续: %s" % os.path.basename(resume), "#")
+
+    def work():
+        try:
+            def on_engine(eng):
+                JOB.engine = eng
+                JOB._last_engine = eng
+
+            cc.LOG_HOOK = lambda m, lv="*": JOB.log(m, lv)
+            cc.PROGRESS_HOOK = lambda p, t="": JOB.__dict__.update(
+                {"progress": (p, t)})
+            eng, files, jp, mp = cc.run_pipeline(
+                args, names, domains, ips,
+                should_stop=JOB.stop_flag.is_set, do_output=True,
+                resume=resume, engine_cb=on_engine)
+            # 服务器部署场景：报告/CSV 直接落盘即交付物，网页可下载
+            JOB.output_files = _collect_output_files(outdir)
+            JOB.state = "done"
+        except Exception:
+            JOB.error = traceback.format_exc()[-2000:]
+            JOB.log("扫描异常: %s" % JOB.error.splitlines()[-1], "!")
+            JOB.state = "error"
+        finally:
+            JOB.finished_at = time.time()
+            # _last_engine 已由 engine_cb 挂出（留给 /api/assets 查台账）；
+            # 活引用清掉，暂停/继续只对运行中的任务有效
+            JOB.engine = None
+
+    JOB.thread = threading.Thread(target=work, daemon=True)
+    JOB.thread.start()
+    return True, "started"
+
+
+def _collect_output_files(outdir):
+    """收集输出目录里最新的台账/报告文件（按修改时间，取最近 12 个）。"""
+    exts = (".csv", ".md", ".html", ".json")
+    out = []
+    try:
+        for n in os.listdir(outdir):
+            if n.endswith(exts) and not n.startswith(("checkpoint_", "baseline")):
+                p = os.path.join(outdir, n)
+                out.append((os.path.getmtime(p), p))
+        out.sort(reverse=True)
+        return [p for _m, p in out[:12]]
+    except Exception:
+        return []
+
+
+# ----------------------------------------------------------------------------
+# HTTP Handler
+# ----------------------------------------------------------------------------
+_INDEX_HTML = None   # 惰性加载
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = APP_VERSION
+
+    # ---- 认证 ----
+    def _authed(self):
+        tok = self.headers.get("X-Auth-Token", "")
+        if not tok:
+            q = self.path.split("?", 1)
+            if len(q) == 2:
+                m = re.search(r"[?&]token=([^&]+)", "?" + q[1])
+                tok = m.group(1) if m else ""
+        return tok == TOKEN
+
+    def _deny(self):
+        self._json(401, {"error": "token 无效——用启动时打印的 token 认证"})
+
+    def _json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _file(self, path, ctype):
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except Exception:
+            self._json(404, {"error": "文件不存在"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        fname = os.path.basename(path).encode("utf-8").decode("latin-1")
+        self.send_header("Content-Disposition",
+                         'attachment; filename="%s"' % fname)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, fmt, *args):   # 静默默认访问日志
+        pass
+
+    # ---- 路由 ----
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html"):
+            if not self._authed():
+                return self._deny()
+            return self._serve_index()
+        if path.startswith("/api/"):
+            if not self._authed():
+                return self._deny()
+            return self._api_get(path)
+        if path.startswith("/download/"):
+            if not self._authed():
+                return self._deny()
+            name = path[len("/download/"):]
+            for p in JOB.output_files:
+                if os.path.basename(p) == name:
+                    ctype = ("text/markdown" if name.endswith(".md")
+                             else "text/html" if name.endswith(".html")
+                             else "text/csv" if name.endswith(".csv")
+                             else "application/json")
+                    return self._file(p, ctype)
+            return self._json(404, {"error": "不在可下载列表"})
+        self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._authed():
+            return self._deny()
+        path = self.path.split("?", 1)[0]
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            payload = {}
+        return self._api_post(path, payload)
+
+    # ---- GET API ----
+    def _api_get(self, path):
+        if path == "/api/status":
+            running = JOB.thread and JOB.thread.is_alive()
+            return self._json(200, {
+                "version": cc.__version__,
+                "state": JOB.state if running or JOB.state != "idle" else "idle",
+                "target": JOB.target_desc,
+                "progress": JOB.progress,
+                "started_at": JOB.started_at,
+                "elapsed": round((JOB.finished_at or time.time()) - JOB.started_at, 1)
+                           if JOB.started_at else 0,
+                "paused": bool(getattr(JOB.engine, "paused", False)) if JOB.engine else JOB.paused,
+                "resume_file": JOB.resume_file,
+                "error": JOB.error,
+            })
+        if path == "/api/log":
+            since = 0
+            m = re.search(r"[?&]since=(\d+)", self.path)
+            if m:
+                since = int(m.group(1))
+            items = JOB.logs[since:since + 500]
+            return self._json(200, {
+                "total": len(JOB.logs),
+                "items": [{"t": t, "l": lv, "m": msg} for t, lv, msg in items],
+            })
+        if path == "/api/assets":
+            eng = JOB.engine or getattr(JOB, "_last_engine", None)
+            if not eng:
+                return self._json(200, {"assets": [], "note": "暂无数据"})
+            # 5 秒缓存：界面每 2 秒轮询，不必每次都现场分级
+            now = time.time()
+            cache = getattr(JOB, "_assets_cache", None)
+            if cache and now - cache[0] < 5:
+                return self._json(200, {"assets": cache[1]})
+            # 现场分级一次，让界面能边扫边看
+            try:
+                eng._merge_placeholders()
+                eng.evaluate()
+            except Exception:
+                pass
+            rows = []
+            for a in eng.assets.values():
+                rows.append({
+                    "host": a.host, "ip": a.ip, "port": a.port,
+                    "scheme": a.scheme, "status": a.status,
+                    "title": a.title, "confidence": a.confidence,
+                    "tech": a.tech, "findings": len(a.findings),
+                    "source": ",".join(sorted(a.source))[:60],
+                })
+            rows.sort(key=lambda r: (r["confidence"], r["host"]))
+            JOB._assets_cache = (now, rows)
+            return self._json(200, {"assets": rows})
+        if path == "/api/report":
+            return self._json(200, {"files": [os.path.basename(p)
+                                              for p in JOB.output_files]})
+        return self._json(404, {"error": "not found"})
+
+    # ---- POST API ----
+    def _api_post(self, path, payload):
+        if path == "/api/scan":
+            ok, msg = _start_scan(payload)
+            return self._json(200 if ok else 400,
+                              {"ok": ok, "msg": msg})
+        if path == "/api/pause":
+            if not JOB.engine:
+                return self._json(400, {"ok": False, "msg": "无运行中任务"})
+            JOB.engine.paused = True
+            JOB.state = "paused"
+            JOB.log("已暂停（界面请求）", "!")
+            return self._json(200, {"ok": True, "msg": "paused"})
+        if path == "/api/resume":
+            eng = JOB.engine
+            if eng and getattr(eng, "paused", False):
+                eng.paused = False            # 暂停的继续跑
+                JOB.state = "running"
+                return self._json(200, {"ok": True, "msg": "resumed in place"})
+            # 没活引擎但有断点 → 断点续扫
+            if not (JOB.thread and JOB.thread.is_alive()):
+                payload2 = dict(payload)
+                payload2["resume"] = payload.get("resume") or JOB.resume_file
+                ok, msg = _start_scan(payload2)
+                return self._json(200 if ok else 400, {"ok": ok, "msg": msg})
+            return self._json(400, {"ok": False, "msg": "任务未暂停"})
+        if path == "/api/stop":
+            if not (JOB.thread and JOB.thread.is_alive()):
+                return self._json(400, {"ok": False, "msg": "无运行中任务"})
+            JOB.state = "stopping"
+            JOB.stop_flag.set()               # run_pipeline 收尾存断点+分级
+            return self._json(200, {"ok": True,
+                                    "msg": "stopping（自动保存断点并分级输出）"})
+        return self._json(404, {"error": "not found"})
+
+    # ---- 单页 UI ----
+    def _serve_index(self):
+        global _INDEX_HTML
+        if _INDEX_HTML is None:
+            p = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "webapp_index.html")
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    _INDEX_HTML = f.read()
+            except Exception:
+                _INDEX_HTML = ("<h1>CyberCensus Web</h1><p>webapp_index.html "
+                               "缺失，REST API 仍可用（见 webapp.py 文档）。</p>")
+        body = _INDEX_HTML.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+# 共享核心（parse_targets/build_args 均在 cybercensus 中，GUI 与 Web 同源）
+
+TOKEN = ""
+HOST = "127.0.0.1"
+PORT = 5000
+
+
+def main():
+    global TOKEN, HOST, PORT
+    p = argparse.ArgumentParser(description="CyberCensus Web 控制台")
+    p.add_argument("--host", default="127.0.0.1", help="监听地址（对外用 0.0.0.0）")
+    p.add_argument("--port", type=int, default=5000, help="监听端口（默认 5000）")
+    p.add_argument("--token", default="", help="访问令牌（缺省随机生成并打印）")
+    a = p.parse_args()
+    HOST, PORT = a.host, a.port
+    TOKEN = a.token or secrets.token_urlsafe(16)
+
+    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    print("CyberCensus Web 控制台 %s" % APP_VERSION)
+    print("  地址: http://%s:%d" % (HOST, PORT))
+    print("  Token: %s   （访问时带 ?token=... 或 X-Auth-Token 头）" % TOKEN)
+    print("  对外开放请用 --host 0.0.0.0 并妥善保管 token；HTTPS 建议挂 Nginx 反代")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

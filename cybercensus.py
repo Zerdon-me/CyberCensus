@@ -53,9 +53,10 @@ except Exception:          # 单文件运行/裁剪包时退化为内置小表
     port_presets = None
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
+from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.21.8"
+__version__ = "0.22.0"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -9026,6 +9027,14 @@ def build_parser():
     p.add_argument("--yes", action="store_true", help="跳过主动扫描的授权确认")
     p.add_argument("--resume", default="", metavar="FILE",
                    help="从断点文件继续扫描（「停止并输出」自动保存的 checkpoint_*.json）")
+    p.add_argument("--web", action="store_true",
+                   help="启动 Web 控制台（ARL 灯塔式：部署在服务器端口上浏览器操作）")
+    p.add_argument("--web-host", default="127.0.0.1", dest="web_host",
+                   help="Web 控制台监听地址（对外用 0.0.0.0）")
+    p.add_argument("--web-port", type=int, default=5000, dest="web_port",
+                   help="Web 控制台监听端口（默认 5000）")
+    p.add_argument("--web-token", default="", dest="web_token",
+                   help="Web 访问令牌（缺省随机生成并打印）")
     p.add_argument("--quiet", action="store_true", help="少输出")
 
     g = p.add_argument_group("外部引擎联动（本机已安装才调用，未安装自动跳过）")
@@ -9309,6 +9318,119 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
     files, json_path, md_path = eng.output(baseline_diff=baseline_diff)
     progress(100, "完成")
     return eng, files, json_path, md_path
+
+
+# ---------------------------------------------------------------------------
+# 界面/服务层共享辅助（GUI 与 Web 控制台共用；不依赖窗口/套接字）
+# ---------------------------------------------------------------------------
+def parse_targets(text):
+    """把用户输入拆成 (names, domains, ips, errors)。
+
+    支持逗号/分号/空白分隔多个目标，逐个自动识别 名称 / 域名 / IP / CIDR / IP段。
+    """
+    names, domains, ips, errors = [], set(), set(), []
+    tokens = [t for t in re.split(r"[,，;；\s]+", (text or "").strip()) if t]
+    for t in tokens:
+        kind = classify_target(t)
+        if kind == "ip":
+            ips.add(t)
+        elif kind in ("iprange", "cidr"):
+            err = _add_ip_target(ips, t)
+            if err:
+                errors.append(err)
+        elif kind == "domain":
+            domains.add(t.lower())
+        else:
+            names.append(t)
+    return names, domains, ips, errors
+
+
+def build_args(mode, platforms, threads=20, provider_pages=1,
+               cscan=False, top=0, ports="", ports_file="", full_ports=False,
+               out="cybercensus_out", config="", debug_provider=False,
+               formats=None, sensitive=None, probe_interval=0.0, webhook="",
+               ext=True, packages=None, intel="", fast=False, paths=True,
+               provider_keyword=False, asn="", scan_asn=False, watch=0,
+               scope_file="", only_scope=False, keep=0, udp=False):
+    """由界面选择构造 argparse.Namespace（与 CLI 参数一一对应）。
+
+    mode: passive / standard / verify / active
+    platforms: 启用的测绘平台名列表（空=不用平台）
+    sensitive: 敏感路径探测（None=跟随模式：active 开，其它关）
+    ext: 调用本机已安装的外部工具（subfinder/httpx/wafw00f/nuclei）
+    """
+    active = (mode == "active")
+    if scan_asn:
+        active = True   # 扫描 ASN 网段属于主动行为
+    if sensitive is None:
+        sensitive = active
+    args = argparse.Namespace(
+        beian="",
+        threads=max(1, int(threads)),
+        timeout=10.0,
+        scan_timeout=2.5,
+        out=out,
+        output_formats=(",".join(formats) if formats else "md,csv,html"),
+        no_probe=(mode == "passive"),
+        no_discover=False,
+        probe_found=False,
+        probe_limit=100,
+        probe_interval=float(probe_interval or 0),
+        sensitive=bool(sensitive),
+        no_sensitive=not sensitive,
+        sensitive_limit=200,
+        verify=(mode == "verify"),
+        verify_limit=0,
+        active=active,
+        cscan=bool(cscan and active),
+        full_ports=bool(full_ports),
+        top=int(top),
+        ports=ports,
+        ports_file=ports_file or "",
+        quiet=False,
+        providers=(list(platforms) if platforms else None),
+        provider_pages=max(1, int(provider_pages)),
+        provider_limit=0,
+        no_providers=(not platforms),
+        config=config or "config.json",
+        debug_provider=bool(debug_provider),
+        webhook=webhook or "",
+        ext_tools=None,
+        no_ext=not bool(ext),
+        ext_sub_limit=3000,
+        app_packages=list(packages or []),
+        intel=intel or "",
+        fast=bool(fast),
+        no_paths=not bool(paths),
+        path_limit=30,
+        provider_keyword=bool(provider_keyword),
+        asn=[x.strip() for x in re.split(r"[,;\s]+", asn or "") if x.strip()],
+        scan_asn=bool(scan_asn),
+        watch=max(0, int(watch or 0)),
+        scope=[],
+        scope_file=scope_file or "",
+        only_scope=bool(only_scope),
+        keep=max(0, int(keep or 0)),
+        udp=bool(udp and active),
+        udp_ports="",
+        resume="",
+        yes=True,   # 授权确认由界面/服务层承担，不再走 input()
+    )
+    # 端口列表（与 CLI main 相同的优先级：字典 > 自定义 > top > 内置全表）
+    if ports_file:
+        try:
+            args.ports_list = parse_ports_file(ports_file)
+        except Exception:
+            args.ports_list = list(DEFAULT_PORTS)
+    elif ports:
+        args.ports_list = parse_ports(ports)
+    elif args.top > 0:
+        args.ports_list = top_ports(args.top)
+    else:
+        args.ports_list = list(DEFAULT_PORTS)
+    if not args.ports_list:
+        args.ports_list = list(DEFAULT_PORTS)
+    return args
 
 
 # ---------------------------------------------------------------------------
@@ -9794,6 +9916,24 @@ def main():
     QUIET = args.quiet
     if getattr(args, "scan_asn", False):
         args.active = True
+
+    # Web 控制台模式（ARL 灯塔式部署）：独立进程，阻塞监听
+    if getattr(args, "web", False):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import webapp
+        webapp.HOST = args.web_host
+        webapp.PORT = args.web_port
+        webapp.TOKEN = args.web_token or __import__("secrets").token_urlsafe(16)
+        srv = ThreadingHTTPServer((webapp.HOST, webapp.PORT), webapp.Handler)
+        print("CyberCensus Web 控制台 web/%s" % __version__)
+        print("  地址: http://%s:%d" % (webapp.HOST, webapp.PORT))
+        print("  Token: %s   （访问时带 ?token=... 或 X-Auth-Token 头）" % webapp.TOKEN)
+        print("  对外开放请用 --web-host 0.0.0.0 并妥善保管 token；HTTPS 建议挂 Nginx 反代")
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return
 
     # 引擎检查/升级是独立动作，不需要目标
     if getattr(args, "check_engines", False) or getattr(args, "update_engines", False):

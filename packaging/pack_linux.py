@@ -36,7 +36,8 @@ TOP_FILES = ("cybercensus.py", "providers.py", "tool_updater.py",
              "port_presets.py", "requirements-cli.txt", "README.md", "README.en.md",
              "LICENSE", "NOTICE", "TERMS.md", "TERMS.en.md",
              "COMMERCIAL.md", "SECURITY.md",
-             "CHANGELOG.md")
+             "CHANGELOG.md",
+             "webapp.py", "webapp_index.html")
 
 WRAPPER = """#!/usr/bin/env bash
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -138,6 +139,10 @@ def main():
     if os.path.isdir(docs):
         shutil.copytree(docs, os.path.join(pkg, "docs"))
         print("  + docs/（README 配图）")
+    dicts = os.path.join(ROOT, "dicts")
+    if os.path.isdir(dicts):
+        shutil.copytree(dicts, os.path.join(pkg, "dicts"))
+        print("  + dicts/（目录/子域名字典）")
 
     _copy_tools(args.tools, os.path.join(pkg, "tools"))
     _copy_templates(args.templates, os.path.join(pkg, "nuclei-templates"))
