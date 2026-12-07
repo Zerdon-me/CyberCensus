@@ -329,6 +329,12 @@ I18N = {
         "筛选器模式（只分类清单，不扫描）": "Filter mode (classify list only, no scan)",
         "筛选器模式已上移至主界面模式卡「筛选器」":
             "Filter mode moved to the main-mode card \"Filter\"",
+        "%d 秒前更新": "updated %ds ago",
+        "子域解析进度: %d/%d": "Subdomain resolve: %d/%d",
+        "子域汇总 %d 个，逐个补解析（IP 只用于展示，不另发请求）":
+            "Sum %d subdomains, resolving IPs (display only)",
+        "敏感路径探测进度: %d/%d（每资产约 %d 条规则×60 字典分片）":
+            "Sensitive-path probe: %d/%d (~%d rules +60 dict shard each)",
         "缺少资产清单": "Missing asset list",
         "筛选器模式需要先在「高级参数 → 资产范围文件」选择清单文件。":
             "Filter mode needs a list file first: Advanced → Scope file",
@@ -3387,19 +3393,34 @@ class App(ctk.CTk):
                 text_color=ACCENT)
 
     def _tick_eta(self):
-        """长时间没有进度上报时（如平台 API 等待），提示而不是让 ETA 乱跳。"""
+        """进度行心跳：让用户随时知道"还活着、日志多久没更新"。
+
+        每 2 秒在进度文案后追加「已运行 X 分 · 日志 N 秒前更新」；
+        长时间（40 秒）没有进度上报时整行变橙色提示"当前阶段较慢"。
+        """
         try:
             running = self._worker and self._worker.is_alive()
-            if (running and self._last_prog_time
-                    and time.time() - self._last_prog_time > 40):
+            if running and self.lbl_progress is not None:
                 base = self.lbl_progress.cget("text")
-                # 去掉之前追加的提示后缀，避免每 2 秒重复拼接
-                for suffix in (" · 当前阶段较慢…", " · 估算中…"):
-                    if base.endswith(suffix):
-                        base = base[:-len(suffix)]
+                # 剥离上一轮追加的心跳/提示后缀，避免重复拼接
+                for sep in (" · 已运行 ", " · 当前阶段较慢…", " · 估算中…"):
+                    base = base.split(sep)[0]
                 base = base.split(" · 约剩")[0]
-                self.lbl_progress.configure(
-                    text=tr("%s · 当前阶段较慢…") % base, text_color=ORANGE)
+                elapsed_txt = ""
+                if self._scan_start:
+                    elapsed_txt = self._fmt_dur(max(0, time.time() - self._scan_start))
+                last = getattr(self, "_last_log_time", 0)
+                gap = (tr("%d 秒前更新") % int(time.time() - last)) if last \
+                    else "—"
+                if (self._last_prog_time
+                        and time.time() - self._last_prog_time > 40):
+                    self.lbl_progress.configure(
+                        text=tr("%s · 当前阶段较慢…") % base, text_color=ORANGE)
+                else:
+                    self.lbl_progress.configure(
+                        text="%s · %s · %s" % (base, elapsed_txt, gap)
+                        if elapsed_txt else base,
+                        text_color=ACCENT)
             self.after(2000, self._tick_eta)
         except Exception:
             pass
@@ -3605,6 +3626,7 @@ class App(ctk.CTk):
     def _append_log(self, msg, level="*"):
         # 缓冲（主题/语言重建 UI 后重放）；超长截断防内存增长
         self._log_lines.append((msg, level))
+        self._last_log_time = time.time()   # 心跳：进度行显示"日志 N 秒前更新"
         if len(self._log_lines) > 2000:
             self._log_lines = self._log_lines[-1500:]
         tag = {"#": "hdr", "+": "good", "!": "warn"}.get(level, "norm")
