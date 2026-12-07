@@ -55,7 +55,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.21.4"
+__version__ = "0.21.5"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -1800,7 +1800,8 @@ def tls_cert_info(host, port=443, timeout=8):
 # ----------------------------------------------------------------------------
 # DNS
 # ----------------------------------------------------------------------------
-def resolve_a(host):
+def _resolve_a_raw(host):
+    """getaddrinfo 原始调用（供带超时的 resolve_a 在工作线程里执行）。"""
     ips = set()
     try:
         for info in socket.getaddrinfo(host, None):
@@ -1808,6 +1809,21 @@ def resolve_a(host):
     except Exception:
         pass
     return ips
+
+
+# getaddrinfo 本身没有超时参数——本机 DNS 间歇丢包时系统解析器可能挂住
+# 数分钟，拖死整条流水线（实测案例：扫描卡在"DNS字典"后 45 分钟）。
+# 放到独立线程池里执行，主流程最多等 timeout 秒；挂起的解析线程最多占满
+# 池子（此时 DNS 本就不可用，后续解析快速失败，扫描继续推进）。
+_DNS_POOL = ThreadPoolExecutor(max_workers=8)
+
+
+def resolve_a(host, timeout=6):
+    """A/AAAA 解析（带超时兜底），返回 {ip, ...}；超时/失败返回空集。"""
+    try:
+        return _DNS_POOL.submit(_resolve_a_raw, host).result(timeout=timeout)
+    except Exception:
+        return set()
 
 
 def dns_records(domain):
@@ -4893,6 +4909,8 @@ class Engine(object):
             if len(allsubs) > 500:
                 log("  子域过多（%d），仅取前 500 个（大集团域名常见）" % len(allsubs), "!")
                 allsubs = set(sorted(allsubs)[:500])
+            log("  子域汇总 %d 个，逐个补解析（IP 只用于展示，不另发请求）" % len(allsubs))
+            progress(31, "子域解析：%s（%d 个）" % (d, len(allsubs)))
             for h in allsubs:
                 ip = ht.get(h, "")
                 if ip:
@@ -4903,6 +4921,7 @@ class Engine(object):
                 self.anchor["domains"].add(d)
 
             # DNS 记录（MX/NS/TXT 只做线索记录，不作为资产，避免把第三方邮件/DNS 服务商算进来）
+            progress(32, "DNS 记录查询：%s" % d)
             rec = dns_records(d)
             txt_all = " ".join(rec.get("TXT", []))
             # IPv6 被动收集：AAAA 记录是 v6 资产的主要来源（v6 网段无法扫描）
