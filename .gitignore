@@ -67,3 +67,4 @@ packaging/version_info.txt
 packaging/_test_*.py
 packaging/_webapp_test_result.txt
 
+packaging/_mk_release*.ps1
