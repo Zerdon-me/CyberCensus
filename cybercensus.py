@@ -55,7 +55,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.21.7"
+__version__ = "0.21.8"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3688,6 +3688,20 @@ class Asset(object):
         self.scope = ""           # 范围过滤：范围内 / 相似 / 无关（未启用时为空）
         self.cloud = ""           # 云资产厂商：阿里云/腾讯云/华为云/AWS/... 空=非云
 
+    # Asset 构造支持从快照恢复：Asset.from_snapshot(d)
+
+    @classmethod
+    def from_snapshot(cls, d):
+        a = cls(d.get("host", ""))
+        a.load_snapshot(d)
+        # port 保留数值类型（JSON 会变 str）
+        if d.get("port"):
+            try:
+                a.port = int(d["port"])
+            except (TypeError, ValueError):
+                pass
+        return a
+
     def key(self):
         p = self.port or (443 if self.scheme == "https" else 80 if self.scheme == "http" else "")
         return (self.host, str(p))
@@ -3700,6 +3714,23 @@ class Asset(object):
                 v = sorted(v)
             d[s] = v
         return d
+
+    # ---- 断点续扫：快照序列化/恢复 ----
+    def to_snapshot(self):
+        d = self.to_dict()
+        # set 字段 to_dict 已转 sorted list，snapshot 直接沿用；
+        # evidence 是 list of dict，无循环引用
+        return d
+
+    def load_snapshot(self, d):
+        for k, v in (d or {}).items():
+            if k not in self.__slots__:
+                continue
+            if isinstance(getattr(self, k), set):
+                setattr(self, k, set(v or ()))
+            else:
+                setattr(self, k, v or ("" if isinstance(getattr(self, k), str)
+                                       else getattr(self, k)))
 
 
 def _merge_assets(dst, src):
@@ -4228,6 +4259,86 @@ class Engine(object):
         self.asn_owned_ips = set()      # 与主体名互证通过的自有 ASN IP
         self.intl_mode = any(_is_ascii_name(n) and not re.search(r"[一-龥]", n or "")
                              for n in self.names)
+        # ---- 暂停/继续 + 断点续扫 ----
+        self.paused = False             # GUI「暂停」置 True，长循环在闸门处挂起
+        self._phases_done = []          # 已完成阶段名（断点续扫跳过用）
+        self.checkpoint_path = ""       # 停止时自动保存的断点文件路径
+
+    # ---- 暂停/继续 ----
+    def pause_gate(self):
+        """暂停闸门：长循环与阶段间隙调用。paused 时挂起线程直到继续/停止。"""
+        while getattr(self, "paused", False):
+            if self.should_stop_cb and self.should_stop_cb():
+                return
+            time.sleep(0.5)
+
+    def _phase_done(self, name):
+        """阶段收尾：记录已完成阶段（断点续扫用）+ 过一次暂停闸门。"""
+        if name and name not in self._phases_done:
+            self._phases_done.append(name)
+        self.pause_gate()
+
+    # ---- 断点续扫 ----
+    def save_checkpoint(self, path=""):
+        """保存断点（资产+锚点+已完成阶段），「停止并输出」时自动调用。"""
+        path = path or os.path.join(
+            getattr(self.args, "out", "cybercensus_out") or "cybercensus_out",
+            "checkpoint_%s.json" % time.strftime("%Y%m%d_%H%M%S"))
+        data = {
+            "version": __version__,
+            "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "names": list(self.names),
+            "domains": sorted(self.domains),
+            "input_ips": sorted(self.input_ips),
+            "phases_done": list(self._phases_done),
+            "anchor": {k: sorted(v) for k, v in self.anchor.items()},
+            "sub_map": dict(self.sub_map),
+            "source_stats": dict(self.source_stats),
+            "risk_hints": list(self.risk_hints),
+            "assets": [a.to_snapshot() for a in self.assets.values()],
+        }
+        try:
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            self.checkpoint_path = path
+            log("断点已保存: %s（下次扫描可选「从断点继续」）" % path, "+")
+            return path
+        except Exception as e:
+            log("断点保存失败: %s" % str(e)[:120], "!")
+            return ""
+
+    def load_checkpoint(self, path):
+        """恢复断点（run_pipeline 开头调用）：资产/锚点/已完成阶段。"""
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            log("断点读取失败: %s" % str(e)[:120], "!")
+            return False
+        try:
+            self.names = data.get("names") or self.names
+            self.domains = set(data.get("domains") or ())
+            self.input_ips = set(data.get("input_ips") or ())
+            self._phases_done = list(data.get("phases_done") or [])
+            for k, vals in (data.get("anchor") or {}).items():
+                if k in self.anchor:
+                    self.anchor[k].update(vals)
+            self.sub_map.update(data.get("sub_map") or {})
+            self.source_stats.update(data.get("source_stats") or {})
+            self.risk_hints.extend(data.get("risk_hints") or [])
+            for d in data.get("assets") or []:
+                try:
+                    a = Asset.from_snapshot(d)
+                    self.assets.setdefault(a.key(), a)
+                except Exception:
+                    continue
+            log("断点恢复: 资产 %d 个 / 锚点域名 %d 个 / 跳过已完成阶段 %d 个"
+                % (len(self.assets), len(self.domains), len(self._phases_done)), "+")
+            return True
+        except Exception as e:
+            log("断点恢复失败: %s" % str(e)[:120], "!")
+            return False
 
     # ---- 资产登记 ----
     def add_asset(self, host, port=None, scheme=None, source="", ip=None):
@@ -4951,6 +5062,7 @@ class Engine(object):
         # 域名 -> 子域名（8 个免费被动源并行聚合）
         passive_domains = list(dict.fromkeys(domains))
         for _i, d in enumerate(passive_domains):
+            self.pause_gate()
             progress(27 + int(11 * _i / max(1, len(passive_domains))),
                      "被动收集：%s" % d)
             log("子域名收集: %s" % d)
@@ -5364,6 +5476,7 @@ class Engine(object):
                     for ip, p in pairs}
             for f in as_completed(futs):
                 ip, p = futs[f]
+                self.pause_gate()
                 done_pairs += 1
                 if done_pairs == total_pairs or done_pairs % max(1, total_pairs // 20) == 0:
                     progress(71 + int(6 * done_pairs / total_pairs),
@@ -5456,6 +5569,7 @@ class Engine(object):
         with ThreadPoolExecutor(max_workers=max(1, self.args.threads)) as ex:
             futs = [ex.submit(_probe, a) for a in targets]
             for f in as_completed(futs):
+                self.pause_gate()
                 done_t += 1
                 if done_t == total_t or done_t % max(1, total_t // 20) == 0:
                     progress(78 + int(4 * done_t / total_t),
@@ -5553,6 +5667,7 @@ class Engine(object):
         with ThreadPoolExecutor(max_workers=max(1, min(self.args.threads, 8))) as ex:
             futs = [ex.submit(_job, a) for a in targets]
             for f in as_completed(futs):
+                self.pause_gate()
                 done_n += 1
                 if done_n == len(futs) or done_n % max(1, len(futs) // 10) == 0:
                     progress(94, "敏感路径探测 %d/%d" % (done_n, len(futs)))
@@ -8909,6 +9024,8 @@ def build_parser():
     p.add_argument("--path-limit", type=int, default=30, dest="path_limit",
                    help="路径线索采集最多覆盖多少个 Web 资产（默认30）")
     p.add_argument("--yes", action="store_true", help="跳过主动扫描的授权确认")
+    p.add_argument("--resume", default="", metavar="FILE",
+                   help="从断点文件继续扫描（「停止并输出」自动保存的 checkpoint_*.json）")
     p.add_argument("--quiet", action="store_true", help="少输出")
 
     g = p.add_argument_group("外部引擎联动（本机已安装才调用，未安装自动跳过）")
@@ -8944,13 +9061,17 @@ def build_parser():
     return p
 
 
-def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True):
+def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
+                 resume="", engine_cb=None):
     """执行完整测绘流水线（CLI 与 GUI 共用）。
 
     should_stop: 可选回调，各阶段之间检查；返回 True 时跳过剩余采集阶段，
-    直接对已收集的数据做分级输出（GUI 的"停止并输出"用）。
+    直接对已收集的数据做分级输出（GUI 的"停止并输出"用），并自动保存断点。
     do_output: False 时只做采集+分级不写报告文件（GUI 先在界面里展示结果，
     报告由用户点"生成报告"按钮时再调 eng.output() 按需导出）。
+    resume: 断点文件路径——传入时恢复资产/锚点/已完成阶段，跳过已完成
+    阶段继续（GUI 历史任务「继续扫描」用；CLI --resume）。
+    engine_cb: Engine 创建后立即回调（GUI 拿到活引擎引用，供暂停/继续）。
     返回 (engine, files, json_path, md_path)；do_output=False 时后三项为空值。
     """
     def _stopped():
@@ -8958,6 +9079,17 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True):
 
     eng = Engine(args)
     eng.should_stop_cb = _stopped   # 阶段内长循环（如 UDP 探测）也能响应"停止并输出"
+    if engine_cb:
+        try:
+            engine_cb(eng)
+        except Exception:
+            pass
+    resumed = False
+    if resume:
+        if eng.load_checkpoint(resume):
+            resumed = True
+            # 恢复后的 names/domains/ips 以断点为准（保持原目标范围）
+            names, domains, ips = eng.names, eng.domains, eng.input_ips
     eng.names = names
     eng.intl_mode = (any(_is_ascii_name(n) and not re.search(r"[一-龥]", n or "")
                          for n in names)
@@ -9026,97 +9158,129 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True):
 
     # 名称模式没有域名时：先用搜索引擎自举官网域名（无需平台 Key），
     # 再走 crt.sh 组织名反查兜底
-    if names and not domains and not ips:
+    if names and not domains and not ips and "bootstrap" not in eng._phases_done:
         progress(4, "名称自举：搜索引擎找官网")
         if not getattr(args, "no_discover", False):
             eng.discover_names_to_domains()
         if not eng.domains:
             log("仅提供名称：官网自举未获域名，退回 crt.sh 按组织名搜索。", "!")
             log("若结果很少，建议手动补充域名输入（ICP备案查询得到的主域名）。", "!")
+    eng._phase_done("bootstrap")
 
-    progress(10, "建立证据锚点")
-    eng.build_anchors(probe=not args.no_probe)
+    if "anchors" not in eng._phases_done:
+        progress(10, "建立证据锚点")
+        eng.build_anchors(probe=not args.no_probe)
+    eng._phase_done("anchors")
     if not _stopped():
         # 区县级/非常规短名的内容线索（搜索引擎只读，不触碰目标）
-        if names and not getattr(args, "no_discover", False) and not fast:
+        if names and not getattr(args, "no_discover", False) and not fast \
+                and "keyword" not in eng._phases_done:
             progress(18, "关键词内容检索")
             eng.collect_keyword_leads()
-        progress(25, "被动收集（第三方数据源）")
-        eng.collect_passive()
+        eng._phase_done("keyword")
+        if "passive" not in eng._phases_done:
+            progress(25, "被动收集（第三方数据源）")
+            eng.collect_passive()
+        eng._phase_done("passive")
         if not fast:
-            progress(44, "归属扩展（统计ID/令牌/证书）")
-            eng.expand_identity_pivots()
-            progress(46, "关联扩展（证书O=精确反查）")
-            eng.expand_related_assets()
+            if "pivots" not in eng._phases_done:
+                progress(44, "归属扩展（统计ID/令牌/证书）")
+                eng.expand_identity_pivots()
+            eng._phase_done("pivots")
+            if "related" not in eng._phases_done:
+                progress(46, "关联扩展（证书O=精确反查）")
+                eng.expand_related_assets()
+            eng._phase_done("related")
         # 同 IP 邻居验证：共享主机邻居必须页面互证才入台账（实测降噪关键）
-        if not _stopped() and not fast:
+        if not _stopped() and not fast and "ip_neighbors" not in eng._phases_done:
             progress(47, "同IP邻居验证")
             eng.verify_ip_neighbors()
-        if getattr(args, "scan_asn", False):
+        eng._phase_done("ip_neighbors")
+        if getattr(args, "scan_asn", False) and "asn" not in eng._phases_done:
             progress(47, "ASN 网段扩展")
             asns = set(getattr(args, "asn", None) or []) | set(eng.anchor["asns"])
             eng.expand_asn_scope(asns, scan=True)
+        eng._phase_done("asn")
         # 搜索引擎风险情报（dork：后台入口 / GitHub 泄露，不触碰目标）
-        if not getattr(args, "no_hints", False):
+        if not getattr(args, "no_hints", False) \
+                and "risk_hints" not in eng._phases_done:
             progress(45, "搜索引擎风险情报")
             eng.collect_risk_hints()
+        eng._phase_done("risk_hints")
         # 公众号文章域名挖掘（文档阶段六；需探测验证，纯被动/极速模式跳过）
-        if not args.no_probe and not fast:
+        if not args.no_probe and not fast and "weixin" not in eng._phases_done:
             progress(48, "公众号文章域名挖掘")
             eng.mine_weixin_domains()
+        eng._phase_done("weixin")
         # 移动端 APP 发现（App Store 免费 API，第三方查询不触碰目标）
-        if not getattr(args, "no_apps", False):
+        if not getattr(args, "no_apps", False) and "apps" not in eng._phases_done:
             progress(51, "移动端 APP 发现")
             eng.discover_apps()
+        eng._phase_done("apps")
         # 多平台聚合（FOFA / 0.zone / Hunter / DayDayMap）
-        if not args.no_providers:
+        if not args.no_providers and "providers" not in eng._phases_done:
             progress(54, "测绘平台聚合")
             eng.collect_providers()
             eng.merge_providers()
+        eng._phase_done("providers")
     # Wayback 历史路径（纯第三方数据，不触碰目标；极速模式跳过）
-    if not _stopped() and not fast:
+    if not _stopped() and not fast and "wayback" not in eng._phases_done:
         progress(58, "Wayback 历史路径")
         eng.mine_wayback_paths()
+    eng._phase_done("wayback")
     # 外部引擎联动（本机装了就调：subfinder / httpx / wafw00f / nuclei）
-    if not _stopped() and not getattr(args, "no_ext", False):
+    if not _stopped() and not getattr(args, "no_ext", False) \
+            and "ext" not in eng._phases_done:
         progress(62, "增强引擎联动")
         eng.run_external_tools(getattr(args, "ext_tools", None))
+    eng._phase_done("ext")
     if not _stopped():
-        if args.active:
+        if args.active and "active3" not in eng._phases_done:
             progress(70, "主动探测/端口扫描")
             eng.scan_active()
             progress(82, "主动扫描完成")
-        elif args.verify and not args.no_probe:
+            eng._phase_done("active3")
+        elif args.verify and not args.no_probe and "verify" not in eng._phases_done:
             progress(78, "疑似资产复核")
             eng.evaluate()          # 先分级，复核只针对疑似/存疑
             eng.verify_suspects(limit=args.verify_limit)
-        elif args.probe_found and not args.no_probe:
+            eng._phase_done("verify")
+        elif args.probe_found and not args.no_probe \
+                and "probe3" not in eng._phases_done:
             log("== 阶段3: 轻量探测（对被动发现的主机做 HTTP 探测）==", "#")
             progress(78, "轻量 HTTP 探测")
             eng.probe_all_web(include_unported=True,
                               limit=(args.probe_limit or 100))
+            eng._phase_done("probe3")
         # 敏感路径探测：显式 --sensitive 或 active 模式默认开（--no-sensitive 强制关）
         do_sens = (not getattr(args, "no_sensitive", False)) and (
             getattr(args, "sensitive", False) or args.active)
-        if do_sens and not _stopped():
+        if do_sens and not _stopped() and "sensitive" not in eng._phases_done:
             sens_limit = int(getattr(args, "sensitive_limit", 200) or 200)
             progress(85, "敏感路径探测")
             eng.probe_sensitive(limit=min(sens_limit, 50) if fast else sens_limit)
+            eng._phase_done("sensitive")
     if not _stopped():
         # 路径/接口线索：robots.txt + sitemap.xml（主动 GET，不逐个探测路径）
-        if not args.no_probe and not fast:
+        if not args.no_probe and not fast and "paths" not in eng._phases_done:
             progress(90, "路径/接口线索")
             eng.harvest_paths(limit=int(getattr(args, "path_limit", 30) or 30))
+        eng._phase_done("paths")
         # APP/小程序包静态分析（本地包，用户提供）→ 候选域名
-        progress(92, "APP/小程序包分析")
-        eng.analyze_packages(getattr(args, "app_packages", []))
+        if "packages" not in eng._phases_done:
+            progress(92, "APP/小程序包分析")
+            eng.analyze_packages(getattr(args, "app_packages", []))
+        eng._phase_done("packages")
         # JS 文件挖掘（域名 + 密钥特征）→ 页面外链 + 包内候选互证
-        if not fast:
+        if not fast and "js" not in eng._phases_done:
             progress(94, "JS 文件挖掘")
             eng.mine_js_secrets()
             eng.mine_and_verify_refs(limit=10)
+        eng._phase_done("js")
     if _stopped():
         log("已请求停止：对已收集的数据做分级输出。", "!")
+        # 断点续扫：保存资产/锚点/已完成阶段，下次可「从断点继续」
+        eng.save_checkpoint()
     # 先合并"仅主机"占位资产，GUI 不落盘时也能得到去重后的台账
     progress(96, "证据分级")
     eng._merge_placeholders()
@@ -9755,7 +9919,10 @@ def main():
         round_no += 1
         if watch and round_no > 1:
             print("\n== 持续监控：第 %d 轮 ==" % round_no)
-        eng, files, json_path, md_path = run_pipeline(args, names, domains, ips)
+        eng, files, json_path, md_path = run_pipeline(
+            args, names, domains, ips, resume=(getattr(args, "resume", "") or ""))
+        if getattr(args, "resume", ""):
+            args.resume = ""   # 只在第一轮恢复断点，持续监控的后续轮正常全跑
 
         # 终端摘要
         counts = {"确认": 0, "疑似": 0, "存疑": 0}
