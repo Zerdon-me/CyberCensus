@@ -55,7 +55,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
-__version__ = "0.21.6"
+__version__ = "0.21.7"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -4028,6 +4028,27 @@ def _chk_dirlist(b):
             or b"Directory listing for" in b[:512])
 
 
+def _soft404(data, baseline):
+    """判断响应是否与 404 基线相同/近似（软 404 剔除）。
+
+    规则：完全相同 → 软 404；都是 HTML 且长度差 <15% 且前 128 字节
+    相同 → 视为同一错误页模板（实测某站 59 条误报的根因）。
+    用前 128 字节对齐比较，避免长度差异导致的尾部错位。
+    """
+    if data == baseline:
+        return True
+    if not data or not baseline:
+        return False
+    both_html = (b"<html" in data[:512].lower()
+                 and b"<html" in baseline[:512].lower())
+    if not both_html:
+        return False
+    diff_len = abs(len(data) - len(baseline)) < 0.15 * max(len(data),
+                                                          len(baseline))
+    same_head = data[:128] == baseline[:128]
+    return diff_len and same_head
+
+
 def _chk_dict_path(data):
     """目录字典命中判据：非 404/403 的 HTML 页且不是软 404。
 
@@ -4104,6 +4125,10 @@ def probe_sensitive_paths(host, port, scheme, timeout=6, interval=0.1):
     """对单个 Web 资产探测敏感路径，返回命中的 [(路径, 说明), ...]。
 
     每个请求间 sleep(interval) 控制节奏；异常静默（探测目标不在线/超时属常态）。
+    先取一次**404 基线**（随机不存在路径的响应）：很多站点对任意路径都
+    返回 200 + 统一错误页/首页（软 404），不做基线对比时目录字典会把
+    每个词条都"命中"（实测某站点一次误报 59 条）。二进制特征判定
+    （zip/pdf 等）不受影响——错误页不会碰巧以 PK/%PDF 开头。
     """
     if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
         base = "%s://%s" % (scheme, host)
@@ -4127,12 +4152,27 @@ def probe_sensitive_paths(host, port, scheme, timeout=6, interval=0.1):
     extra.extend((p, "目录字典命中(%s)" % p, _chk_dict_path)
                  for p in dict_paths)
     hits = []
+    # 404 基线：拿一个必然不存在的随机路径的响应当"不存在"样本
+    baseline_body = None
+    try:
+        nonce = format(zlib.crc32(("no-such-" + host).encode("utf-8",
+                                                      "ignore")), "x")
+        baseline_body = http_get("%s/no-such-path-%s" % (base, nonce),
+                                 timeout=timeout, retries=0, binary=True,
+                                 max_bytes=64 * 1024)
+    except Exception:
+        baseline_body = None
     for path, name, check in tuple(SENSITIVE_PATHS) + tuple(extra):
         try:
             # 泄露文件可能较大（heapdump/备份包），但只需头部判断特征，限 256KB
             data = http_get(base + path, timeout=timeout, retries=0,
                             binary=True, max_bytes=256 * 1024)
             if check(data):
+                # 目录字典类判定（无二进制魔数特征）必须过基线：
+                # 与"必然不存在路径"的响应相同/近似 = 软 404，剔除
+                if check is _chk_dict_path:
+                    if baseline_body is not None and _soft404(data, baseline_body):
+                        continue
                 hits.append((path, name))
         except Exception:
             pass
