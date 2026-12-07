@@ -650,15 +650,17 @@ class App(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.title(APP_TITLE)
+        # 任务栏图标必须走 iconbitmap：CustomTkinter 在窗口显示后会用**它的
+        # 默认蓝图标**覆盖 iconphoto 设置的图标（只在 iconbitmap 被显式调用过
+        # 时才跳过覆盖）——这就是任务栏图标"变回默认"的根因
         try:
-            png = _asset_path("docs", "logo.png")
-            if os.path.isfile(png):
+            ico = _asset_path("docs", "logo.ico")
+            if os.path.isfile(ico):
+                self.iconbitmap(ico)
+            else:
+                png = _asset_path("docs", "logo.png")
                 self._icon_img = PhotoImage(file=png)
                 self.iconphoto(True, self._icon_img)
-            else:
-                ico = _asset_path("docs", "logo.ico")
-                if os.path.isfile(ico):
-                    self.iconbitmap(ico)
         except Exception:
             pass
         # 窗口尺寸固定策略：**每次 80% 屏幅居中**，不再恢复上次尺寸——
@@ -3328,11 +3330,11 @@ class App(ctk.CTk):
             self.lbl_progress.configure(text=tr("0% · 估算中…"), text_color=ACCENT)
             return
 
-        # 记录最近 90 秒的 (时间, 百分比)，用"最近速率"而不是全程平均：
-        # 各阶段耗时差异很大，全程平均会在进入快阶段后严重高估。
+        # 全程总时间估算：按"自扫描开始的整体进度速率"外推剩余时间，
+        # 而不是按最近 90 秒的局部速率——后者每进一个快/慢阶段数字就大跳，
+        # 用户要的是"这个任务总共还要多久"的稳定预期。
+        # 各阶段快慢差异用中位数 + EWMA 双重平滑消化。
         self._prog_samples.append((now, pct))
-        self._prog_samples = [(t, p) for t, p in self._prog_samples
-                              if now - t <= 90]
         raw = None
         if len(self._prog_samples) >= 2 and elapsed >= 8 and pct >= 3:
             t0, p0 = self._prog_samples[0]
@@ -3342,10 +3344,10 @@ class App(ctk.CTk):
                 raw = (100 - pct) * dt / dp
         if raw is not None:
             self._eta_samples.append(raw)
-            self._eta_samples = self._eta_samples[-7:]
+            self._eta_samples = self._eta_samples[-11:]
             ordered = sorted(self._eta_samples)
             med = ordered[len(ordered) // 2]
-            # 再做一次轻平滑，避免单次阶段跳变导致数字大幅跳动
+            # 轻平滑：新估算占 40%，避免单次上报让数字大幅跳动
             self._eta = med if self._eta is None else self._eta * 0.6 + med * 0.4
         stage = (self._prog_stage or "")[:44]
         if self._eta is None or elapsed < 8 or pct < 3:
