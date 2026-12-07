@@ -330,6 +330,16 @@ I18N = {
         "筛选器模式已上移至主界面模式卡「筛选器」":
             "Filter mode moved to the main-mode card \"Filter\"",
         "%d 秒前更新": "updated %ds ago",
+        "⏸ 暂停": "⏸ Pause", "▶ 继续": "▶ Resume",
+        "发现未完成任务": "Unfinished Task Found",
+        "上次扫描中途停止，已保存断点。\n\n%s\n\n是否从断点继续？（选「否」则全新扫描）":
+            "Last scan was stopped, checkpoint saved.\n\n%s\n\nResume from "
+            "checkpoint? (No = fresh scan)",
+        "从断点继续: %s": "Resuming: %s",
+        "已暂停：正在运行的请求收尾后挂起，点「继续」原地接着跑。":
+            "Paused: in-flight requests finish, then hang at gates. Click "
+            "Resume to continue in place.",
+        "已继续。": "Resumed.",
         "子域解析进度: %d/%d": "Subdomain resolve: %d/%d",
         "子域汇总 %d 个，逐个补解析（IP 只用于展示，不另发请求）":
             "Sum %d subdomains, resolving IPs (display only)",
@@ -1449,6 +1459,13 @@ class App(ctk.CTk):
             text_color=RED, hover_color="#2a1416", state="disabled",
             command=self._on_stop)
         self.btn_stop.pack(side="left", padx=(10, 0))
+        self.btn_pause = ctk.CTkButton(
+            frm_run, text=tr("⏸ 暂停"),
+            width=104, height=42, corner_radius=9,
+            fg_color="transparent", border_width=1, border_color=STROKE,
+            text_color=TEXT, hover_color=CARD_HI, state="disabled",
+            command=self._on_pause)
+        self.btn_pause.pack(side="left", padx=(10, 0))
         self.bar = ctk.CTkProgressBar(frm_run, height=8, corner_radius=4,
                                       progress_color=ACCENT, fg_color=CARD)
         self.bar.set(0)
@@ -3244,6 +3261,19 @@ class App(ctk.CTk):
 
         self._set_running(True)
         self._stop_flag.clear()
+        # 断点续扫：输出目录里有「停止并输出」自动保存的断点时，询问是否继续
+        try:
+            _cps = [os.path.join(outdir, n)
+                    for n in sorted(os.listdir(outdir))
+                    if n.startswith("checkpoint_") and n.endswith(".json")]
+        except Exception:
+            _cps = []
+        if _cps and messagebox.askyesno(
+                tr("发现未完成任务"),
+                tr("上次扫描中途停止，已保存断点。\n\n%s\n\n是否从断点继续？（选「否」则全新扫描）")
+                % os.path.basename(_cps[-1])):
+            args.resume = _cps[-1]
+            self._append_log("从断点继续: %s" % os.path.basename(_cps[-1]), "#")
         if not platforms:
             self._append_log("未选择任何平台（或未配 Key）：只跑本地被动采集。", "!")
         self._append_log("目标已提交，开始测绘…", "#")
@@ -3270,7 +3300,9 @@ class App(ctk.CTk):
             # 报告由用户点"生成报告"时按所选格式再写文件
             eng, _files, _jp, _mp = cybercensus.run_pipeline(
                 args, names, domains, ips,
-                should_stop=self._stop_flag.is_set, do_output=False)
+                should_stop=self._stop_flag.is_set, do_output=False,
+                resume=getattr(args, "resume", "") or "",
+                engine_cb=lambda e: setattr(self, "_live_engine", e))
             self._queue.put(("done", (eng,)))
         except Exception:
             self._queue.put(("error", traceback.format_exc()))
@@ -3305,12 +3337,29 @@ class App(ctk.CTk):
         self.btn_start.configure(state="disabled" if running else "normal")
         self.btn_stop.configure(state="normal" if running else "disabled",
                                 text=tr("⏹ 停止并输出"))
-        if hasattr(self, "btn_update_tools"):
-            self.btn_update_tools.configure(state="disabled" if running else "normal")
+        if hasattr(self, "btn_pause"):
+            self.btn_pause.configure(state="normal" if running else "disabled")
+            if not running:
+                self.btn_pause.configure(text=tr("⏸ 暂停"))
         if running:
             self._set_status("● 运行中", ORANGE)
         else:
             self.bar.stop()
+
+    def _on_pause(self):
+        """暂停/继续：长循环在闸门处挂起，继续后原地接着跑（不断点重扫）。"""
+        eng = getattr(self, "_live_engine", None)
+        if not (eng and self._worker and self._worker.is_alive()):
+            return
+        eng.paused = not getattr(eng, "paused", False)
+        if eng.paused:
+            self.btn_pause.configure(text=tr("▶ 继续"))
+            self._set_status("● 已暂停", ORANGE)
+            self._append_log("已暂停：正在运行的请求收尾后挂起，点「继续」原地接着跑。", "!")
+        else:
+            self.btn_pause.configure(text=tr("⏸ 暂停"))
+            self._set_status("● 运行中", ORANGE)
+            self._append_log("已继续。", "+")
 
     # ---- 队列轮询（工作线程 → 界面线程）----
     def _poll(self):
