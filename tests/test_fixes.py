@@ -1224,7 +1224,7 @@ class TestAppDiscovery(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------------
-# 借鉴 ARL/ShuiZe/Goby/ENscan：风险组件 / 邮箱 / 动态备份 / 备案吸收
+# 风险组件 / 邮箱 / 动态备份 / 备案吸收
 # ----------------------------------------------------------------------------
 class TestToolLearning(unittest.TestCase):
     def test_tech_risk(self):
@@ -1277,7 +1277,7 @@ class TestToolLearning(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------------
-# HTML 报告（ARL/Yakit 式交付形态） + Webhook 通知（ARL-Next）
+# HTML 报告（自包含单文件） + Webhook 通知
 # ----------------------------------------------------------------------------
 class TestHtmlReport(unittest.TestCase):
     def _engine(self):

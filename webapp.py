@@ -9,7 +9,7 @@ webapp.py —— CyberCensus Web 控制台（Linux 服务器部署 / 浏览器�
     python3 webapp.py                       # 默认 127.0.0.1:5000
     python3 webapp.py --port 8080 --host 0.0.0.0 --token mysecret
 
-设计（ARL 灯塔式）：
+设计（部署在服务器端口上）：
     - 纯标准库 http.server，无 Flask/FastAPI 依赖——服务器上 pip 装不动也能跑
     - REST API：任务 CRUD / 启动 / 暂停 / 继续 / 停止 / 断点续扫 / 实时日志 / 台账
     - Token 认证（X-Auth-Token 头或 ?token= 参数）；默认随机生成并打印
