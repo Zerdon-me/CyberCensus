@@ -64,7 +64,7 @@ echo "仅限自有资产或已获书面授权的目标使用。"
 # 无参数 = 启动 Web；带参数 = 透传给 cybercensus CLI。
 START = """#!/usr/bin/env bash
 # CyberCensus 一键启动：./start.sh [update | CLI 参数]
-#   ./start.sh              → 检查环境 → 启动 Web 控制台（端口 $CC_WEB_PORT，默认 5000）
+#   ./start.sh              → 检查环境 → 启动 Web 控制台（端口 $CC_WEB_PORT，默认 12345）
 #   ./start.sh update       → 升级 Python 依赖 + 检查增强引擎
 #   ./start.sh -n "单位名称"  → 命令行模式（参数原样透传）
 set -e
@@ -126,7 +126,7 @@ case "${1:-}" in
     exec "$VPY" "$here/cybercensus.py" --update-engines
     ;;
   "")
-    PORT="${CC_WEB_PORT:-5000}"
+    PORT="${CC_WEB_PORT:-12345}"
     HOST="${CC_WEB_HOST:-0.0.0.0}"
     echo "== 启动 Web 控制台 http://$HOST:$PORT （Token 见启动输出）=="
     exec "$VPY" "$here/cybercensus.py" --web --web-host "$HOST" --web-port "$PORT"
@@ -145,7 +145,7 @@ README = """CyberCensus Linux 版（Web 控制台 + 命令行）
     ./start.sh
 
 会自动检查 python3/虚拟环境/依赖（缺什么装什么，全齐秒过），
-然后启动 Web 控制台：浏览器访问 http://服务器IP:5000/?token=<启动时打印的Token>
+然后启动 Web 控制台：浏览器访问 http://服务器IP:12345/?token=<启动时打印的Token>
 网页上输入目标 → 选模式 → 开始/暂停/继续/停止 → 实时日志与资产台账 → 下载报告。
 改端口：CC_WEB_PORT=8080 ./start.sh
 

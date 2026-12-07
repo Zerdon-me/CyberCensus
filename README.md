@@ -94,8 +94,8 @@
 
 ```bash
 # 对内网开放（默认 127.0.0.1 只有本机能访问）
-./cybercensus --web --web-host 0.0.0.0 --web-port 5000
-# 启动后会打印随机 Token，浏览器访问 http://服务器IP:5000/?token=<打印的token>
+./cybercensus --web --web-host 0.0.0.0 --web-port 12345
+# 启动后会打印随机 Token，浏览器访问 http://服务器IP:12345/?token=<打印的token>
 ```
 
 网页上可以直接：输入目标 → 选模式（被动/标准/复核/主动）→ 开始/暂停/继续/停止 → 实时日志与资产台账 → 下载报告/CSV。中途停止自动保存断点，下次启动扫描时自动从断点继续。零额外依赖（纯 Python 标准库），HTTPS 建议挂 Nginx 反代。Windows 用户继续用 GUI 版即可，两种界面引擎完全一致。

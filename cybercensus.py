@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.22.1"
+__version__ = "0.22.2"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -9031,8 +9031,8 @@ def build_parser():
                    help="启动 Web 控制台（部署在服务器端口上浏览器操作）")
     p.add_argument("--web-host", default="127.0.0.1", dest="web_host",
                    help="Web 控制台监听地址（对外用 0.0.0.0）")
-    p.add_argument("--web-port", type=int, default=5000, dest="web_port",
-                   help="Web 控制台监听端口（默认 5000）")
+    p.add_argument("--web-port", type=int, default=12345, dest="web_port",
+                   help="Web 控制台监听端口（默认 12345）")
     p.add_argument("--web-token", default="", dest="web_token",
                    help="Web 访问令牌（缺省随机生成并打印）")
     p.add_argument("--quiet", action="store_true", help="少输出")
