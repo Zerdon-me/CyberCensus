@@ -643,7 +643,10 @@ class App(ctk.CTk):
 
     def __init__(self):
         super().__init__()
-        ctk.set_appearance_mode("dark")
+        # 外观模式跟随默认主题（昼白=light）：set_appearance_mode 同时控制
+        # Windows 标题栏深浅，写死 "dark" 会让首次打开出现"黑框白界面"，
+        # 要用户点一次主题切换才纠正——所以在恢复主题文件之前先按昼白初始化
+        ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
 
         self.title(APP_TITLE)
@@ -658,25 +661,14 @@ class App(ctk.CTk):
                     self.iconbitmap(ico)
         except Exception:
             pass
-        # 窗口自适应：默认尽量铺满屏幕（留任务栏余量），打开即可看全功能，
-        # 不用再手动缩放；上次窗口尺寸保存在 .ui_geometry
+        # 窗口尺寸固定策略：**每次 80% 屏幅居中**，不再恢复上次尺寸——
+        # "上次怎么关这次怎么开"导致全屏/小窗随机（用户实测反馈：很乱）。
+        # 响应式缩放保证 80% 窗口下全部功能可见。
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        saved = ""
-        try:
-            with open(os.path.join(BASE_DIR, ".ui_geometry"), "r",
-                      encoding="utf-8") as fh:
-                saved = fh.read().strip()
-        except Exception:
-            pass
-        if saved and re.match(r"^\d+x\d+", saved):
-            self.geometry(saved)
-        else:
-            # 默认开窗约 80% 屏幅（不再强制最大化），配合响应式缩放，
-            # 任意窗口比例都能看清全部功能
-            w = max(1160, int(sw * 0.8))
-            h = max(780, int(sh * 0.82))
-            self.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2),
-                                           max(0, (sh - h) // 2 - 12)))
+        w = max(1160, min(int(sw * 0.8), sw - 40))
+        h = max(780, min(int(sh * 0.82), sh - 80))
+        self.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2),
+                                       max(0, (sh - h) // 2 - 12)))
         self.minsize(880, 600)
         self._ui_scale = 1.0
         self.configure(fg_color=BG)
@@ -740,9 +732,19 @@ class App(ctk.CTk):
             if saved in THEMES:
                 self._theme_name = saved
                 apply_theme(saved)
-                self._set_dark_titlebar(not THEMES[saved]["TITLEBAR"])
         except Exception:
             self._theme_name = "昼白"
+        # 外观模式与标题栏深浅**统一按恢复后的主题**设置一次——
+        # 覆盖 __init__ 里的昼白默认，夜黑用户重启后标题栏保持深色，
+        # 昼白用户首次打开不再是"黑框白界面"
+        try:
+            ctk.set_appearance_mode(
+                "dark" if not THEMES[self._theme_name].get("TITLEBAR", True)
+                else "light")
+            self._set_dark_titlebar(
+                not THEMES[self._theme_name].get("TITLEBAR", True))
+        except Exception:
+            pass
         self._rebuild_ui()
 
     # ------------------------------------------------------------------
@@ -928,18 +930,10 @@ class App(ctk.CTk):
                      ).grid(row=2, column=0, columnspan=5, sticky="ew")
 
     def _save_geometry(self, event):
-        """窗口尺寸变化：记录尺寸 + 按宽度自适应缩放（免最大化看全功能）。"""
+        """窗口尺寸变化：只做响应式缩放（尺寸不再持久化——每次固定 80%
+        屏幅居中打开，行为统一，不再随机恢复上次的全屏/小窗）。"""
         if event.widget is not self or getattr(self, "_ui_building", False):
             return
-        try:
-            if self.state() != "zoomed":
-                w, h = self.winfo_width(), self.winfo_height()
-                if w > 200 and h > 200:
-                    with open(os.path.join(BASE_DIR, ".ui_geometry"), "w",
-                              encoding="utf-8") as fh:
-                        fh.write("%dx%d" % (w, h))
-        except Exception:
-            pass
         self._apply_responsive(event.width)
 
     def _apply_responsive(self, width=None):
