@@ -60,7 +60,7 @@ echo "安装完成：./start.sh 直接启动 Web 控制台，或 ./cybercensus �
 echo "仅限自有资产或已获书面授权的目标使用。"
 """
 
-# 一键启动（CyberStrikeAI 式体验）：环境检查 → 依赖缺啥装啥 → 启动 Web 控制台。
+# 一键启动：环境检查 → 依赖缺啥装啥 → 启动 Web 控制台。
 # 无参数 = 启动 Web；带参数 = 透传给 cybercensus CLI。
 START = """#!/usr/bin/env bash
 # CyberCensus 一键启动：./start.sh [update | CLI 参数]
@@ -140,7 +140,7 @@ esac
 README = """CyberCensus Linux 版（Web 控制台 + 命令行）
 ============================================
 
-一键启动（推荐，CyberStrikeAI 式体验）：
+一键启动（推荐）：
 
     ./start.sh
 
