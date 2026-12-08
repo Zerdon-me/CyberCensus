@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.23.0"
+__version__ = "0.23.1"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -449,14 +449,44 @@ PROVINCE_CHARS = {
     "新": "新疆",
 }
 CITY_CHARS = {
+    # 只收**无歧义专字**（简称首字场景不会撞常规词）：高频歧义字
+    # （中/西/海/长/通/宁/济/广/桂/柳/滨/青/宜/佛/惠/汕/昆/兰/银/乌/
+    # 包/沈/连/哈/徐/温/洪/深/珠/莞 等）从单字简称剔除——泛化误命中
+    # 远比覆盖率重要；"莞/深"靠两字全称分支（东莞移动/深圳移动）
     "蓉": "成都", "穗": "广州", "鹏": "深圳", "汉": "武汉", "杭": "杭州",
-    "宁": "南京", "镐": "西安", "渝": "重庆", "津": "天津", "沪": "上海",
-    "京": "北京",
+    "甬": "宁波", "镐": "西安", "厦": "厦门", "鹭": "厦门", "庐": "合肥",
+    "婺": "金华", "榕": "福州", "荆": "荆州", "襄": "襄阳", "邕": "南宁",
+    "筑": "贵阳", "拉": "拉萨", "陇": "兰州", "淄": "淄博",
+    "莞": "东莞", "郑": "郑州", "洛": "洛阳", "烟": "烟台", "苏": "苏州",
+    "锡": "无锡", "温": "温州", "泉": "泉州", "洪": "南昌", "景": "景德镇",
+    # 两字全称（莞移的"莞"不在专字表，靠全称"东莞移动"两字分支命中）
+    "东莞": "东莞", "宁波": "宁波", "厦门": "厦门", "无锡": "无锡",
+    "温州": "温州", "烟台": "烟台", "苏州": "苏州", "南通": "南通",
+    "徐州": "徐州", "泉州": "泉州", "济南": "济南", "青岛": "青岛",
+    "洛阳": "洛阳", "长沙": "长沙", "湘潭": "湘潭", "佛山": "佛山",
+    "珠海": "珠海", "中山": "中山", "惠州": "惠州", "汕头": "汕头",
+    "柳州": "柳州", "桂林": "桂林", "海口": "海口", "昆明": "昆明",
+    "兰州": "兰州", "银川": "银川", "西宁": "西宁", "包头": "包头",
+    "大连": "大连", "沈阳": "沈阳", "长春": "长春", "哈尔滨": "哈尔滨",
+    "太原": "太原", "滨州": "滨州", "景德镇": "景德镇", "宜昌": "宜昌",
+    "呼和浩特": "呼和浩特", "乌鲁木齐": "乌鲁木齐",
 }
 CITY_TO_PROVINCE = {
-    "成都": "四川", "广州": "广东", "深圳": "广东", "武汉": "湖北",
-    "杭州": "浙江", "南京": "江苏", "西安": "陕西", "重庆": "重庆",
-    "天津": "天津", "上海": "上海", "北京": "北京",
+    "北京": "北京", "天津": "天津", "上海": "上海", "重庆": "重庆",
+    "太原": "山西", "沈阳": "辽宁", "大连": "辽宁", "长春": "吉林",
+    "哈尔滨": "黑龙江", "南京": "江苏", "杭州": "浙江", "宁波": "浙江",
+    "广州": "广东", "深圳": "广东", "成都": "四川", "西安": "陕西",
+    "厦门": "福建", "泉州": "福建", "福州": "福建", "合肥": "安徽",
+    "济南": "山东", "青岛": "山东", "烟台": "山东", "滨州": "山东",
+    "苏州": "江苏", "无锡": "江苏", "南通": "江苏", "徐州": "江苏",
+    "温州": "浙江", "金华": "浙江", "南昌": "江西", "景德镇": "江西",
+    "武汉": "湖北", "荆州": "湖北", "襄阳": "湖北", "宜昌": "湖北",
+    "郑州": "河南", "洛阳": "河南", "长沙": "湖南", "湘潭": "湖南",
+    "佛山": "广东", "东莞": "广东", "珠海": "广东", "中山": "广东",
+    "惠州": "广东", "汕头": "广东", "南宁": "广西", "柳州": "广西",
+    "桂林": "广西", "海口": "海南", "昆明": "云南", "贵阳": "贵州",
+    "拉萨": "西藏", "兰州": "甘肃", "银川": "宁夏", "西宁": "青海",
+    "乌鲁木齐": "新疆", "呼和浩特": "内蒙古", "包头": "内蒙古",
 }
 BRAND_CHARS = {"移": "移动", "联": "联通", "电": "电信", "铁": "铁塔",
                "广": "广电"}
@@ -470,8 +500,19 @@ def _decode_region_brand(name):
     """
     name = name or ""
     prov = next((p for p in PROVINCE_CODES if p in name), "")
-    city = next((c for ch, c in CITY_CHARS.items()
-                 if ch in name or c in name), "")
+    # 城市简称识别分两路：
+    #   a) ≤3 字纯简称（莞移/汉电）→ 单字专字表（只收无歧义专字）
+    #   b) 含城市两字全称（东莞移动/柳州移动）→ 两字全称表（任意位置）
+    # 长名里任意位置的单字匹配会把"广西"撞进"西=西宁"，
+    # "中国移动通信集团…"首字"中"撞进"中=中山"
+    city = ""
+    if 1 <= len(name) <= 3:
+        city = CITY_CHARS.get(name[0], "")
+    if not city:
+        for full, _pv in CITY_TO_PROVINCE.items():
+            if full in name:
+                city = full
+                break
     if not prov:
         prov = next((p for ch, p in PROVINCE_CHARS.items()
                      if ch in name), "")
@@ -518,6 +559,37 @@ def alias_variants(name):
             seen.add(v)
             res.append(v)
     return res[:8]
+
+
+def _pinyin_domain_candidates(name):
+    """公司简称 → 自定义域名候选（拼音首字母/全拼 + 常见 TLD）。
+
+    "莞移" → dg. / dongguan- / dongguanmove... 场景其实是"东莞+移动"
+    两个词的拼音组合——这里对**可解码的简称**（城市/省份/行业）生成
+    pinyin 组合域名，DNS 可解析的才返回（仍走互证）。
+    """
+    prov, city, brand = _decode_region_brand(name)
+    words = [w for w in (city, prov, brand) if w]
+    if not words:
+        return []
+    full_py = "".join(_pinyin_variants(w)[0] for w in words if _pinyin_variants(w))
+    abbr = "".join((_pinyin_variants(w)[0][0] if _pinyin_variants(w) else w[0])
+                   for w in words)
+    tlds = (".com", ".cn", ".com.cn", ".net")
+    stems = {full_py}
+    # 首字母+末词全拼：dg + bank → dgbank（缩写太短如 dg.com 会撞正牌域，≥3 才收）
+    if _pinyin_variants(words[-1]):
+        stems.add(abbr[:-len(words[-1])] + _pinyin_variants(words[-1])[0])
+        if len(abbr) >= 3:
+            stems.add(abbr)
+    out = []
+    for stem in stems:
+        if len(stem) < 3 or len(stem) > 20:
+            continue
+        for tld in tlds:
+            out.append(stem + tld)
+    # DNS 可解析的才算候选（死域名过滤）
+    return [d for d in out if d and resolve_a(d, timeout=5)]
 
 
 def _operator_candidates(name):
@@ -4589,6 +4661,7 @@ class Engine(object):
                 fixed = list(dict.fromkeys(
                     _operator_candidates(name) + _gov_candidates(name)
                     + district
+                    + _pinyin_domain_candidates(name)
                     + (_intl_domain_candidates(name)
                        if _is_ascii_name(name) else [])
                     + wiki_hosts
