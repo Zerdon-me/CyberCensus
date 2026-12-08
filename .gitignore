@@ -70,3 +70,9 @@ packaging/_webapp_test_result.txt
 packaging/_mk_release*.ps1
 packaging/_purge_*
 packaging/_tmp_index_*
+packaging/_pmap.txt
+packaging/_pidx
+packaging/_push_all.ps1
+packaging/_rebuild_gc_full.py
+packaging/_recreate_gc_releases.ps1
+packaging/_retag_push.ps1

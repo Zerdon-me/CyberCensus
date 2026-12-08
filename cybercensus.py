@@ -2152,6 +2152,135 @@ def detect_cloud(asn="", org="", cname=""):
 
 
 # ----------------------------------------------------------------------------
+# 多地解析测真实 IP（多地 ping 思路）：主站 DNS 强（CDN/高防）很正常，
+# 但"多地 DNS 对同一域名的解析结果是否一致"能识别被 CDN 挡住的资产；
+# 旁站（同 IP 其他域名）DNS 往往弱，从旁站反推同 IP 的真实归属。
+# 纯 DNS-over-HTTPS 公共服务，不触碰目标本身。
+# ----------------------------------------------------------------------------
+# DoH 端点：name → 地区语义（用于日志展示）；全部无 Key 免费
+_DOH_ENDPOINTS = (
+    ("https://223.5.5.5/resolve?name=%s&type=A", "阿里(国内)"),
+    ("https://1.12.12.12/resolve?name=%s&type=A", "DNSPod(国内)"),
+    ("https://doh.pub/dns-query?name=%s&type=A", "腾讯(国内)"),
+    ("https://cloudflare-dns.com/dns-query?name=%s&type=A", "Cloudflare(国际)"),
+    ("https://dns.google/resolve?name=%s&type=A", "Google(国际)"),
+)
+
+
+def _doh_resolve(endpoint, host, timeout=6):
+    """单个 DoH 端点的 A 记录查询，返回 (地区名, {ip, ...})；失败返回空集。"""
+    try:
+        url = endpoint % host
+        req = urllib.request.Request(url, headers={"Accept": "application/dns-json",
+                                                   "User-Agent": _pick_ua()})
+        data = json.loads(http_get(url, timeout=timeout, retries=0,
+                                   headers={"Accept": "application/dns-json"}))
+        ips = set()
+        for ans in data.get("Answer", []) or []:
+            if ans.get("type") == 1:          # A 记录
+                ips.add(str(ans.get("data", "")))
+        return ips
+    except Exception:
+        return set()
+
+
+def detect_wildcard(domain, timeout=5):
+    """泛解析检测：随机不存在的前缀也能解析出 IP → *.domain 是泛解析。
+
+    返回泛解析 IP 集合（2 个随机前缀解析结果的交集）；非泛解析返回空集。
+    用交集而非并集——避免把恰好冲突的公共 CDN IP 误判为泛解析。
+    """
+    import random
+    nonce = format(random.getrandbits(48), "012x")
+    probes = ("wild-%s-a.%s" % (nonce, domain),
+              "wild-%s-b.%s" % (nonce, domain))
+    results = []
+    for h in probes:
+        ips = resolve_a(h, timeout=timeout)
+        if ips:
+            results.append(ips)
+    if len(results) < 2:
+        return set()
+    return results[0] & results[1]
+
+
+def multi_region_resolve(host, timeout=6):
+    """多地 DNS 解析比对：识别 CDN（各地结果不一致/全是 CDN CNAME）。
+
+    返回 {ip: [地区名, ...]}——每个 IP 被哪些地区的 DNS 解析到。
+    判读：
+      - 所有地区解析出同一组 IP → 强一致，大概率真实 IP（或全局 CDN）
+      - 部分地区不同 IP → CDN/智能调度，真实 IP 需旁站或历史记录
+    """
+    out = {}
+    results = []
+
+    def _one(ep_name_pair):
+        ep, name = ep_name_pair
+        return name, _doh_resolve(ep, host, timeout)
+
+    with ThreadPoolExecutor(max_workers=len(_DOH_ENDPOINTS)) as ex:
+        for name, ips in ex.map(_one, _DOH_ENDPOINTS):
+            if ips:
+                results.append((name, ips))
+                for ip in ips:
+                    out.setdefault(ip, []).append(name)
+    return out
+
+
+def detect_cdn_ip(ips_by_region):
+    """多地解析结果 → CDN 判定。返回 (is_cdn, reason)。
+
+    同一 IP 被所有地区一致解析 → 非CDN；IP 分散且带 CDN 特征 → CDN。
+    """
+    if not ips_by_region:
+        return False, ""
+    total_regions = len(_DOH_ENDPOINTS)
+    # 得票最多的 IP 的地区覆盖数
+    best_ip = max(ips_by_region, key=lambda ip: len(ips_by_region[ip]))
+    best_regions = len(ips_by_region[best_ip])
+    total_ips = len(ips_by_region)
+    if total_ips == 1 and best_regions >= 2:
+        return False, "各地解析一致(%d/%d 地区)" % (best_regions, best_regions)
+    if total_ips > 3 and best_regions < total_regions * 0.6:
+        return True, "多地解析分散(%d 个IP，最多 %d/%d 地区一致)" % (
+            total_ips, best_regions, total_regions)
+    return False, "多数地区一致(%d/%d 地区 → %s)" % (best_regions,
+                                                    total_regions, best_ip)
+
+
+def realip_via_siblings(host, ip):
+    """旁站穿透：查同 IP 的其他域名（历史记录），找无 CDN 的那个 → 真实 IP。
+
+    原理：主站挂 CDN 后，同 IP 旁站（低频访问的小站）常常没挂——
+    对旁站域名做多地解析，解析结果不含 CDN IP 段的即真实源站线索。
+    返回 [(旁站域名, 旁站解析IP), ...]（过滤掉与主站相同的 CDN IP）。
+    """
+    out = []
+    try:
+        # RapidDNS 的同 IP 历史域名（免费无 Key）
+        url = ("https://rapiddns.io/sameip/%s?full=1" % urllib.parse.quote(ip))
+        html = http_get(url, timeout=12, retries=0, max_bytes=512 * 1024)
+        seen = set()
+        for m in re.finditer(r"<td>([a-zA-Z0-9.\-]+\.[a-z]{2,})</td>", html):
+            h = m.group(1).lower()
+            if h == host or h in seen or root_domain(h) in SEARCH_JUNK_ROOTS:
+                continue
+            seen.add(h)
+            if len(seen) >= 8:
+                break
+        for h in list(seen):
+            ips = multi_region_resolve(h, timeout=5)
+            for ip2 in ips:
+                if ip2 != ip:          # 与主站不同 IP = 旁站独立解析
+                    out.append((h, ip2))
+                    break
+    except Exception:
+        pass
+    return out[:6]
+
+
+# ----------------------------------------------------------------------------
 # 官方注册号（LEI / VAT / DUNS / 公司注册号）：国际站点的"身份证"
 # ----------------------------------------------------------------------------
 def _lei_ok(lei):
@@ -5079,6 +5208,12 @@ class Engine(object):
                     allsubs |= set(items)
                 else:
                     allsubs |= set(items)
+            # 泛解析检测（*.domain 全解析到同一 IP 时，字典扫出的子域全是假的）：
+            # 用 3 个随机不存在的前缀解析比对——结果一致即泛解析，记下泛解析 IP 集
+            wildcard_ips = detect_wildcard(d)
+            if wildcard_ips:
+                log("  [!] 泛解析: *.%s → %s（随机前缀也解析，纯字典子域不可信）"
+                    % (d, _fmt_host_sample(wildcard_ips)), "!")
             # 小字典子域枚举（ksubdomain 思路，只做 DNS 解析不碰端口）
             if not getattr(self.args, "no_brute", False) and d not in self.anchor["weak_domains"]:
                 bt = brute_subdomains(d)
@@ -5093,17 +5228,46 @@ class Engine(object):
                 allsubs = set(sorted(allsubs)[:500])
             log("  子域汇总 %d 个，逐个补解析（IP 只用于展示，不另发请求）" % len(allsubs))
             progress(31, "子域解析：%s（%d 个）" % (d, len(allsubs)))
+            # 泛解析过滤：随机前缀能解析出的 IP 与子域解析 IP 相同 → 判为泛解析假子域，
+            # 不入台账（真实子域 = 解析结果与泛解析 IP 不同，或有独立页面证据）
+            wildcard_fake = 0
             for _hi, h in enumerate(sorted(allsubs)):
                 if _hi and _hi % 20 == 0:
                     log("  子域解析进度: %d/%d" % (_hi, len(allsubs)))
                     progress(31, "子域解析 %d/%d" % (_hi, len(allsubs)))
-                ip = ht.get(h, "")
+                ip = ht.get(h, "") or ""
+                if wildcard_ips and ip and ip in wildcard_ips and h != d:
+                    wildcard_fake += 1
+                    continue
                 if ip:
                     self.sub_map[h] = ip
                 a = self.add_asset(h, None, None, source="passive")
                 if ip:
                     a.ip = ip
                 self.anchor["domains"].add(d)
+            if wildcard_fake:
+                log("  [!] 泛解析过滤: 剔除 %d 个假子域（解析 IP 与随机前缀一致）"
+                    % wildcard_fake, "!")
+            # 多地解析 CDN 判定（每个根域一次，针对主域自身 IP）：
+            # 主域各地解析一致 → 真实 IP；分散 → CDN 挡住，提示旁站穿透可试
+            main_ip = self.sub_map.get(d, "")
+            if main_ip and not getattr(self.args, "no_probe", False):
+                progress(32, "多地解析：%s" % d)
+                region_map = multi_region_resolve(d, timeout=6)
+                if region_map:
+                    is_cdn, reason = detect_cdn_ip(region_map)
+                    if is_cdn:
+                        log("  [!] %s 疑似 CDN/智能调度: %s" % (d, reason), "!")
+                        # 旁站穿透：同 IP 小站 DNS 往往弱，可反推真实 IP
+                        sib = realip_via_siblings(d, main_ip)
+                        if sib:
+                            log("  旁站穿透: %s" % "、".join(
+                                "%s→%s" % (h, ip2) for h, ip2 in sib[:3]), "+")
+                            self.ip_notes.setdefault(main_ip, {}).update(
+                                {"cdn_hint": reason,
+                                 "sibling_realip": sib[:3]})
+                    else:
+                        log("  多地解析(%s): %s" % (d, reason))
 
             # DNS 记录（MX/NS/TXT 只做线索记录，不作为资产，避免把第三方邮件/DNS 服务商算进来）
             progress(32, "DNS 记录查询：%s" % d)
