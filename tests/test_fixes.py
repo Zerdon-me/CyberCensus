@@ -53,7 +53,7 @@ class TestBeianKey(unittest.TestCase):
 class TestOrgMatch(unittest.TestCase):
     def test_subordinate_org_matches(self):
         # 真实下属机构：短边 ≥6 字符的包含应命中
-        self.assertTrue(cybercensus._org_match("某市教育局信息中心", "某市教育局"))
+        self.assertTrue(cybercensus._org_match("某某市某某区教育局信息中心", "某某市某某区教育局"))
 
     def test_short_name_no_match(self):
         # 过短名的裸包含是误报源，不应命中
@@ -181,11 +181,11 @@ class TestEvaluate(unittest.TestCase):
         self.assertNotEqual(a.confidence, "确认")
 
     def test_subordinate_cert_org_still_confirms(self):
-        """真实下属机构（短边≥6字符包含）仍应确认。"""
+        """下属机构（长名包含）仍应确认。"""
         e = _engine()
-        e.anchor["orgs"].add("某市教育局")
+        e.anchor["orgs"].add("某某市某某区教育局")
         a = e.add_asset("portal.xx.gov.cn", 443, "https", source="prov:fofa")
-        a.cert_org = "某市教育局信息中心"
+        a.cert_org = "某某市某某区教育局信息中心"
         e.evaluate()
         self.assertEqual(a.confidence, "确认")
 
@@ -1624,19 +1624,19 @@ class TestRegionAliasQuery(unittest.TestCase):
 
 class TestOperatorCandidates(unittest.TestCase):
     def test_province_operator_domains(self):
-        out = cybercensus._operator_candidates("中国移动通信集团广西有限公司")
-        self.assertIn("wap.gx.10086.cn", out)
+        out = cybercensus._operator_candidates("中国移动通信集团四川有限公司")
+        self.assertIn("wap.sc.10086.cn", out)
         self.assertNotIn("10086.cn", out)
-        self.assertEqual(cybercensus._operator_candidates("某某市人民医院"), [])
+        self.assertEqual(cybercensus._operator_candidates("某某保健院"), [])
         self.assertEqual(cybercensus._operator_candidates("广西移动"),
                          ["wap.gx.10086.cn"])
         # 缩写输入同样能推导出省级运营商入口
-        self.assertEqual(cybercensus._operator_candidates("某某移动"),
-                         ["wap.gx.10086.cn"])
-        self.assertTrue(cybercensus._host_region_hit("某某移动", "wap.gx.10086.cn"))
+        self.assertEqual(cybercensus._operator_candidates("川移"),
+                         ["wap.sc.10086.cn"])
+        self.assertTrue(cybercensus._host_region_hit("广西移动", "wap.gx.10086.cn"))
         self.assertTrue(cybercensus._sector_hit("某某移动", "中国移动APP"))
         self.assertTrue(cybercensus._region_hit(
-            "某某移动", "wap.gx.10086.cn", "中国移动APP"))
+            "广西移动", "wap.gx.10086.cn", "中国移动APP"))
 
 
 class TestContactEvidence(unittest.TestCase):
@@ -1709,25 +1709,25 @@ class TestOperatorDomainVerify(unittest.TestCase):
 
 class TestDistrictCandidates(unittest.TestCase):
     def test_extract_place(self):
-        self.assertEqual(cybercensus._extract_place("某某移动"), "某市")
-        self.assertEqual(cybercensus._extract_place("某市市电信"), "某市")
+        self.assertEqual(cybercensus._extract_place("某某移动"), "某某")
+        self.assertEqual(cybercensus._extract_place("某某市电信"), "某某")
         self.assertEqual(cybercensus._extract_place("某某市人民医院"), "某某人民医院")
 
     @unittest.skipUnless(cybercensus.HAVE_PINYIN, "需要 pypinyin")
     def test_pinyin_variants(self):
-        v = cybercensus._pinyin_variants("某市")
-        self.assertIn("liuzhou", v)
-        self.assertIn("lz", v)
+        v = cybercensus._pinyin_variants("成都")
+        self.assertIn("chengdu", v)
+        self.assertIn("cd", v)
 
     def test_district_candidates_resolve_filter(self):
         orig = cybercensus.resolve_a
 
         def fake(h):
-            return {"1.1.1.1"} if h == "liuzhou.189.cn" else set()
+            return {"1.1.1.1"} if h == "chengdu.189.cn" else set()
         cybercensus.resolve_a = fake
         self.addCleanup(cybercensus.__setattr__, "resolve_a", orig)
-        out = cybercensus._district_candidates("某某电信")
-        self.assertEqual(out, ["liuzhou.189.cn"])
+        out = cybercensus._district_candidates("成都电信")
+        self.assertEqual(out, ["chengdu.189.cn"])
 
     def test_non_operator_has_no_district_candidates(self):
         self.assertEqual(cybercensus._district_candidates("某市人民医院"), [])
@@ -1766,12 +1766,12 @@ class TestKeywordSearch(unittest.TestCase):
     def test_collect_keyword_leads_weak_anchor(self):
         e = cybercensus.Engine(argparse.Namespace(
             beian="", threads=10, timeout=5))
-        e.names = ["某某移动"]
+        e.names = ["广西移动"]
 
         def fake(q):
             if "site:" in q:
                 return []
-            return ["https://gx.10086.cn/liuzhou/index.html",
+            return ["https://gx.10086.cn/nanning/index.html",
                     "https://www.10086.cn/x",
                     "https://news.example.com/a"]
         orig_multi = cybercensus.search_multi_urls
@@ -1787,8 +1787,8 @@ class TestKeywordSearch(unittest.TestCase):
         # 省级运营商域成为弱锚点（只进疑似）；www 根域不整体纳入
         self.assertIn("gx.10086.cn", e.anchor["weak_domains"])
         self.assertNotIn("10086.cn", e.anchor["domains"])
-        self.assertTrue(any("某某移动" in k for k, _ in e.risk_hints))
-        self.assertIn(("gx.10086.cn", "/liuzhou/index.html", "search"),
+        self.assertTrue(any("广西移动" in k for k, _ in e.risk_hints))
+        self.assertIn(("gx.10086.cn", "/nanning/index.html", "search"),
                       e.web_paths)
 
     def test_content_consensus_weak_anchor(self):
@@ -1815,7 +1815,7 @@ class TestKeywordSearch(unittest.TestCase):
         """某某移动：从搜索摘要里的法人主体/信用代码反推候选域。"""
         e = cybercensus.Engine(argparse.Namespace(
             beian="", threads=10, timeout=5))
-        e.names = ["某某移动"]
+        e.names = ["广西移动"]
         orig_multi = cybercensus.search_multi_urls
         orig_lookup = cybercensus.search_360_lookup
         orig_bing = cybercensus.search_engine_lookup
@@ -2005,14 +2005,14 @@ class TestFastMode(unittest.TestCase):
 
 class TestAliasVariants(unittest.TestCase):
     def test_full_name_generates_short_forms(self):
-        v = cybercensus.alias_variants("中国移动通信集团广西有限公司")
-        self.assertIn("广西移动", v)
-        self.assertIn("某某移动", v)
+        v = cybercensus.alias_variants("中国移动通信集团四川有限公司")
+        self.assertIn("四川移动", v)
+        self.assertIn("川移动", v)
 
     def test_short_input_expands_to_full(self):
-        v = cybercensus.alias_variants("某某移动")
-        self.assertEqual(v[0], "广西移动")
-        self.assertIn("某某移动动", v)
+        v = cybercensus.alias_variants("川移")
+        self.assertEqual(v[0], "四川移动")
+        self.assertIn("川移动", v)
 
     def test_city_short_form(self):
         # 城市单字简称（穗=广州）+ 行业 → 展开为城市全称组合
