@@ -188,6 +188,7 @@ def main():
                "--version-file", vfile,
                "--add-data", "docs/logo.png;docs",
                "--add-data", "docs/logo-dark.png;docs",
+               "--add-data", "docs/logo.ico;docs",
                "--add-data", "fingerprint.json;.",
                "--add-data", "dicts;dicts",
                "--collect-all", "customtkinter", "--collect-all", "pypinyin",

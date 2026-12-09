@@ -76,3 +76,4 @@ packaging/_push_all.ps1
 packaging/_rebuild_gc_full.py
 packaging/_recreate_gc_releases.ps1
 packaging/_retag_push.ps1
+packaging/_rebuild_ico.py
