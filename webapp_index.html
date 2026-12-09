@@ -263,6 +263,24 @@ html[data-theme="dark"] .themebar button.on{color:#051313}
     <div class="settingline"><div><div class="k">合规边界</div>
       <div class="d">仅限自有资产或已获书面授权的目标；主动模式需显式 authorized:true</div></div></div>
   </div>
+  <div class="card">
+    <div class="cardhead">// VERSION · 版本更新（GitHub 主源 + GitCode 镜像兜底）</div>
+    <div class="row">
+      <button class="btn primary" id="btn_check_update">⟳ 检查更新</button>
+      <span style="flex:1"></span>
+      <span id="upd_state" style="font-family:var(--mono);font-size:12px;color:var(--dim)"></span>
+    </div>
+    <div id="upd_result" style="display:none;margin-top:12px">
+      <div class="settingline"><div><div class="k">当前版本 <span id="upd_cur" style="font-family:var(--mono)"></span></div>
+        <div class="d" id="upd_verdict"></div></div>
+        <span id="upd_pill"></span></div>
+      <div id="upd_mirrors" style="margin-top:10px"></div>
+      <div id="upd_notes" style="display:none;margin-top:12px;background:var(--logbg);border:1px solid var(--stroke);
+        border-radius:8px;padding:10px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;
+        max-height:220px;overflow-y:auto"></div>
+    </div>
+    <div class="notice">Linux 更新方式：下载新包 → 解压覆盖目录 → ./start.sh 重启（数据与断点在输出目录不受影响）</div>
+  </div>
 </div>
 
 </main>
@@ -374,6 +392,48 @@ document.getElementById("start").onclick = async () => {
   const r = await api("/api/scan", body);
   if (!r.ok) alert(r.msg); else { logCursor = 0; document.querySelectorAll("#log").forEach(el => el.textContent = ""); }
 };
+document.getElementById("btn_check_update").onclick = async () => {
+  const st = document.getElementById("upd_state");
+  st.textContent = "检查中（GitHub 主源 + GitCode 镜像）…";
+  try {
+    const u = await api("/api/update");
+    document.getElementById("upd_result").style.display = "block";
+    document.getElementById("upd_cur").textContent = "v" + u.current;
+    st.textContent = "";
+    const verdict = document.getElementById("upd_verdict");
+    const pill = document.getElementById("upd_pill");
+    if (u.has_update) {
+      verdict.textContent = "发现新版本 v" + u.latest;
+      pill.innerHTML = '<span class="pill warn">有新版</span>';
+    } else {
+      verdict.textContent = "已是最新版本" + (u.latest ? "（远端 v" + u.latest + "）" : "");
+      pill.innerHTML = '<span class="pill good">最新</span>';
+    }
+    const mir = document.getElementById("upd_mirrors");
+    mir.innerHTML = (u.mirrors || []).length
+      ? "Linux 包下载镜像：" + u.mirrors.map((m2, i) =>
+          `<a href="${esc(m2)}" target="_blank" style="color:var(--acc);font-family:var(--mono);font-size:12px;margin-right:14px">镜像${i + 1}</a>`).join("") +
+        ` <button class="btn" style="padding:5px 12px;font-size:12px" onclick="dlToServer(this)">⬇ 下载到服务器</button>`
+        + (u.page ? `<br><a href="${esc(u.page)}" target="_blank" style="color:var(--acc2);font-size:11px;font-family:var(--mono)">发布页 ↗</a>` : "")
+      : "发行包请到发布页手动下载";
+    window._updMirrors = u.mirrors || [];
+    const notes = document.getElementById("upd_notes");
+    if (u.notes) {
+      notes.style.display = "block";
+      notes.textContent = u.notes.slice(0, 3000);
+    }
+  } catch (e) {
+    st.textContent = "检查失败：双通道均不可达";
+  }
+};
+function dlToServer(btn) {
+  const url = (window._updMirrors || [])[0];
+  if (!url) return;
+  btn.disabled = true;
+  api("/api/update-download", {url: url}).then(r2 => {
+    btn.textContent = r2.ok ? "⬇ 后台下载中（看日志）" : "下载失败";
+  });
+}
 document.getElementById("pause").onclick = () => api("/api/pause", {});
 document.getElementById("resume").onclick = () => api("/api/resume", {});
 document.getElementById("stop").onclick = () => api("/api/stop", {});

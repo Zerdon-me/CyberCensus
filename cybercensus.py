@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.23.4"
+__version__ = "0.23.5"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -9272,6 +9272,8 @@ def build_parser():
                    help="Web 控制台监听端口（默认 12345）")
     p.add_argument("--web-token", default="", dest="web_token",
                    help="Web 访问令牌（缺省随机生成并打印）")
+    p.add_argument("--check-update", action="store_true", dest="check_update",
+                   help="检查 CyberCensus 新版本（GitHub 主源 + GitCode 镜像兜底，Windows/Linux 一视同仁）")
     p.add_argument("--quiet", action="store_true", help="少输出")
 
     g = p.add_argument_group("外部引擎联动（本机已安装才调用，未安装自动跳过）")
@@ -10190,6 +10192,29 @@ def main():
                 print("  [%s] %s: %s" % ("OK" if ok else "FAIL", name, msg))
         return 0
 
+    # 版本检查是独立动作，不需要 -n/-d/--ip（GitHub 主源 + GitCode 镜像兜底）
+    if getattr(args, "check_update", False):
+        rel = fetch_latest_release(timeout=15)
+        cur = __version__
+        print("当前版本: %s" % cur)
+        if not rel:
+            print("检查失败：GitHub 与 GitCode 均不可达（离线/限流），稍后再试")
+            return 1
+        latest = rel.get("version", "")
+        newer = compare_versions(latest, cur) > 0
+        print("最新版本: %s%s" % (latest, "  ← 有新版！" if newer else "  （已是最新）"))
+        if rel.get("page"):
+            print("发布页: %s" % rel["page"])
+        mirrors = package_mirrors(rel.get("packages") or {},
+                                  "CyberCensus-linux-x86_64.tar.gz")
+        if newer and mirrors:
+            print("Linux 包下载镜像:")
+            for u in mirrors:
+                print("  %s" % u)
+        elif newer and not mirrors:
+            print("发行包请到发布页手动下载")
+        return 0
+
     # 定时巡航是独立动作，不需要 -n/-d/--ip
     if getattr(args, "tasks", "") or getattr(args, "tasks_status", False):
         if not getattr(args, "tasks", ""):
@@ -10240,6 +10265,7 @@ def main():
         return 2
 
     if not names and not domains and not ips:
+        # --check-update 等无目标动作已在上面处理；走到这里说明真缺目标
         parser.print_help()
         print("\n错误：至少提供 名称 / 域名 / IP 之一。")
         return 2

@@ -328,6 +328,20 @@ class Handler(BaseHTTPRequestHandler):
             rows.sort(key=lambda r: (r["confidence"], r["host"]))
             JOB._assets_cache = (now, rows)
             return self._json(200, {"assets": rows})
+        if path == "/api/update":
+            rel = cc.fetch_latest_release(timeout=12)
+            cur = cc.__version__
+            latest = (rel or {}).get("version", "")
+            has_new = bool(latest and cc.compare_versions(latest, cur) > 0)
+            mirrors = cc.package_mirrors((rel or {}).get("packages") or {},
+                                         "CyberCensus-linux-x86_64.tar.gz")
+            return self._json(200, {
+                "current": cur, "latest": latest, "has_update": has_new,
+                "notes": (rel or {}).get("notes", ""),
+                "page": (rel or {}).get("page", ""),
+                "mirrors": mirrors,
+                "checked_at": int(time.time()),
+            })
         if path == "/api/report":
             return self._json(200, {"files": [os.path.basename(p)
                                               for p in JOB.output_files]})
@@ -366,6 +380,45 @@ class Handler(BaseHTTPRequestHandler):
             JOB.stop_flag.set()               # run_pipeline 收尾存断点+分级
             return self._json(200, {"ok": True,
                                     "msg": "stopping（自动保存断点并分级输出）"})
+        if path == "/api/update-download":
+            url = str(payload.get("url") or "")
+            if not re.match(
+                    r"^https://(github\.com/|objects\.githubusercontent\.com/|"
+                    r"gitcode\.com/|api\.gitcode\.com/|gh-proxy\.com/)", url):
+                return self._json(400, {"ok": False,
+                                        "msg": "仅允许发行包镜像域名"})
+            dest = os.path.join(os.getcwd(),
+                                "CyberCensus-linux-x86_64.update.tar.gz")
+            JOB.log("开始下载新版包: %s" % url, "#")
+
+            def dl():
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": "cc"})
+                    with urllib.request.urlopen(req, timeout=60) as r:
+                        total = int(r.headers.get("Content-Length") or 0)
+                        done = 0
+                        with open(dest + ".part", "wb") as f:
+                            while True:
+                                chunk = r.read(1 << 20)
+                                if not chunk:
+                                    break
+                                f.write(chunk)
+                                done += len(chunk)
+                                JOB.log("  下载中 %.1f/%s MB"
+                                        % (done / 1048576.0,
+                                           "%.1f" % (total / 1048576.0)
+                                           if total else "?"), "*")
+                    if os.path.exists(dest):
+                        os.remove(dest)
+                    os.rename(dest + ".part", dest)
+                    JOB.log("新版包已下载: %s（解压替换当前目录后 ./start.sh 重启）"
+                            % dest, "+")
+                except Exception as e:
+                    JOB.log("新版包下载失败: %s" % str(e)[:150], "!")
+
+            threading.Thread(target=dl, daemon=True).start()
+            return self._json(200, {"ok": True,
+                                    "msg": "后台下载中，日志可见进度"})
         return self._json(404, {"error": "not found"})
 
     # ---- 单页 UI ----
