@@ -94,6 +94,44 @@ I18N = {
         "主题": "Theme", "高级参数": "Advanced", "就绪": "Ready",
         "筛选器": "Filter", "筛选器模式：只分类清单，不扫描不触碰目标。":
             "Filter mode: classify list only, never touches the target.",
+        "自定义": "Custom",
+        "✓ 定向模式：只测上方输入的 IP/域名（端口+Web+敏感路径），不发现新资产；多个目标空格/逗号分隔，支持 1.1.1.1/24 网段":
+            "✓ Targeted: only test the given IPs/domains (ports+web+sensitive paths), "
+            "no asset discovery; multi-targets by space/comma, CIDR like 1.1.1.1/24 supported",
+        "自定义模式：至少勾选一个功能点": "Custom: tick at least one function",
+        "自定义模式：只勾了发现类——只做信息收集，不触碰目标":
+            "Custom: discovery only — no target is touched",
+        "自定义模式：只勾了测试类——只测上方给定范围资产，不发现新资产":
+            "Custom: testing only — scans the given scope, discovers nothing new",
+        "自定义模式：勾了 %d 个功能点": "Custom: %d functions enabled",
+        "✓ 定向模式默认：敏感文件/端口扫描开（需授权）—— 高级参数可调整":
+            "✓ Targeted: sensitive paths & port scan on (auth required)",
+        "请输入单位名称 / 域名 / IP / 网段\n"
+                "可输入多个，空格或逗号分隔，例如：\n"
+                "  example.com 2.2.2.2 1.1.1.1/24 某公司简称":
+            "Enter unit name / domain / IP / CIDR\n"
+                "Multiple targets by space/comma, e.g.:\n"
+                "  example.com 2.2.2.2 1.1.1.1/24 Company",
+        "缺少目标": "Missing targets",
+        "自定义模式：逐项勾选要跑的功能（不勾的不跑）；只勾测试类=只测给定范围资产。":
+            "Custom: tick every function to run (unticked is skipped); "
+            "testing-only = scan given scope only.",
+        "// PHASES  ·  自定义功能点（勾=跑，不勾=跳过）":
+            "// PHASES  ·  Custom functions (tick = run)",
+        "资产发现（会扩张范围）": "Discovery (expands scope)",
+        "测试执行（只碰已知资产）": "Testing (known assets only)",
+        "全选": "All", "全不选": "None", "反选": "Invert",
+        "仅测试类": "Test only",
+        "名称自举": "Bootstrap", "关键词检索": "Keyword search",
+        "被动收集": "Passive collect", "归属扩展": "Identity pivots",
+        "关联扩展": "Related expand", "同IP邻居": "IP neighbors",
+        "风险情报": "Risk intel", "公众号挖掘": "WeChat mining",
+        "APP发现": "App discovery", "测绘平台": "Providers",
+        "历史路径": "Wayback", "ASN扩展": "ASN scope",
+        "外部引擎": "External tools", "端口扫描": "Port scan",
+        "疑似复核": "Verify", "轻量探测": "Light probe",
+        "敏感路径": "Sensitive paths", "路径线索": "Path leads",
+        "包分析": "Package analysis", "JS挖掘": "JS mining",
         "判定基准：%s": "Attribution basis: %s",
         "选择待分类的资产清单（每行一个 URL/域名/IP）":
             "Pick asset list to classify (one URL/domain/IP per line)",
@@ -380,8 +418,9 @@ TERMS_ACCEPTED = os.path.join(BASE_DIR, ".terms_accepted")
 
 # 界面模式选项 -> 流水线模式
 MODE_MAP = {"被动": "passive", "标准": "standard", "复核": "verify",
-            "主动": "active", "筛选器": "scope"}
-MODE_ORDER = ["被动", "标准", "复核", "主动", "筛选器"]
+            "主动": "active", "筛选器": "scope", "定向": "targeted",
+            "自定义": "custom"}
+MODE_ORDER = ["被动", "标准", "复核", "主动", "筛选器", "定向", "自定义"]
 
 
 def _mode_labels():
@@ -393,7 +432,36 @@ MODE_HINTS = {
     "复核": "对疑似资产补一次 HTTP 复核（会触碰目标）",
     "主动": "端口扫描 + Web 指纹 + 敏感路径 + nuclei（需授权）",
     "筛选器": "提供资产清单 → 自动判定每条是否属于目标（零触碰）；判定基准取上方目标输入",
+    "定向": "只测上方输入的 IP/域名（端口+Web+敏感路径），不做子域名/资产发现——范围已由客户提供",
+    "自定义": "逐项勾选要跑的功能（不勾的不跑）；只勾测试类=只测给定范围资产",
 }
+
+# 自定义模式：全部功能点勾选项（与引擎 PHASE_LABELS 同名一一对应）
+PHASE_ITEMS = [
+    # 资产发现类（会扩张范围）
+    ("bootstrap",  "名称自举"),
+    ("keyword",    "关键词检索"),
+    ("passive",    "被动收集"),
+    ("pivots",     "归属扩展"),
+    ("related",    "关联扩展"),
+    ("ip_neighbors", "同IP邻居"),
+    ("risk_hints", "风险情报"),
+    ("weixin",     "公众号挖掘"),
+    ("apps",       "APP发现"),
+    ("providers",  "测绘平台"),
+    ("wayback",    "历史路径"),
+    ("asn",        "ASN扩展"),
+    # 测试执行类（只碰已知资产）
+    ("ext",        "外部引擎"),
+    ("active3",    "端口扫描"),
+    ("verify",     "疑似复核"),
+    ("probe3",     "轻量探测"),
+    ("sensitive",  "敏感路径"),
+    ("paths",      "路径线索"),
+    ("packages",   "包分析"),
+    ("js",         "JS挖掘"),
+]
+PHASE_DISCOVERY = {k for k, _ in PHASE_ITEMS[:12]}
 # 模式视觉标识：(英文代号, 主色, 悬停色, 一句话说明, 卡片能力标签)
 # 主色 = 信号色：模式语义（被动=安全青 / 标准=行动蓝 / 复核=等待琥珀 / 主动=警示红 / 筛选器=紫）
 MODE_META = {
@@ -407,6 +475,10 @@ MODE_META = {
              ["端口扫描", "敏感路径", "nuclei"]),
     "筛选器": ("SCOPE", "#b48cff", "#cda9ff", "资产清单归属分类 · 不扫描",
                ["清单分类", "零触碰", "CSV 输出"]),
+    "定向": ("TARGETED", "#ffb86c", "#ffcf95", "只测给定资产 · 端口+敏感路径",
+             ["范围直扫", "端口扫描", "敏感路径"]),
+    "自定义": ("CUSTOM", "#56d364", "#7ee787", "功能点逐项勾选 · 自己拼流水线",
+               ["逐项勾选", "自由组合", "高级玩家"]),
 }
 # 能力矩阵：模式 -> [(能力, 是否启用), ...]
 MODE_CAPS = {
@@ -420,6 +492,10 @@ MODE_CAPS = {
              ("wafw00f", True), ("端口扫描", True), ("nuclei", True)],
     "筛选器": [("被动源", False), ("subfinder", False), ("httpx", False),
                ("wafw00f", False), ("端口扫描", False), ("nuclei", False)],
+    "定向": [("被动源", False), ("subfinder", False), ("httpx", True),
+             ("wafw00f", True), ("端口扫描", True), ("nuclei", False)],
+    "自定义": [("被动源", True), ("subfinder", True), ("httpx", True),
+               ("wafw00f", True), ("端口扫描", True), ("nuclei", True)],
 }
 
 PLATFORM_LABELS = [
@@ -1267,7 +1343,7 @@ class App(ctk.CTk):
             card_t, textvariable=self.var_target, height=42,
             font=ctk.CTkFont(size=14), corner_radius=8, border_color=STROKE,
             fg_color=TREE_BG,
-            placeholder_text=tr("单位名称 / 域名 / IP / 网段 —— 空格或逗号分隔"))
+            placeholder_text=tr("单位名称 / 域名 / IP / 网段 —— 可多个，空格或逗号分隔，支持 1.1.1.1/24"))
         self.ent_target.pack(fill="x", padx=16, pady=(2, 2))
         self.ent_target.bind("<KeyRelease>", lambda e: self._preview_target())
         self.lbl_preview = ctk.CTkLabel(card_t, text=tr("AUTO-DETECT · 自动识别输入类型…"),
@@ -1328,6 +1404,50 @@ class App(ctk.CTk):
         self.lbl_matrix_note = ctk.CTkLabel(box, text="", font=self.f_mono_sm,
                                             text_color=GRAY, anchor="w")
         self.lbl_matrix_note.pack(fill="x", padx=14, pady=(0, 6))
+
+        # ---- 自定义模式：功能点逐项勾选面板（仅自定义模式显示）----
+        self.frm_phases = ctk.CTkFrame(m, corner_radius=8, fg_color=CARD,
+                                       border_width=1, border_color=STROKE)
+        # 顶行：标题 + 快捷操作
+        ph_top = ctk.CTkFrame(self.frm_phases, fg_color="transparent")
+        ph_top.pack(fill="x", padx=14, pady=(7, 0))
+        self.lbl_phases = ctk.CTkLabel(
+            ph_top, text=tr("// PHASES  ·  自定义功能点（勾=跑，不勾=跳过）"),
+            font=self.f_mono_sm, text_color=GRAY, anchor="w")
+        self.lbl_phases.pack(side="left")
+        for txt, fn in (("全选", self._phases_all), ("全不选", self._phases_none),
+                        ("反选", self._phases_invert),
+                        ("仅测试类", self._phases_testing)):
+            ctk.CTkButton(ph_top, text=tr(txt), width=64, height=22,
+                          corner_radius=6, font=self.f_mono_sm,
+                          fg_color=CARD_HI, text_color=TEXT,
+                          hover_color=STROKE,
+                          command=fn).pack(side="right", padx=(6, 0))
+        # 两行勾选：发现类 / 测试类
+        self.var_phases = {}
+        row1 = ctk.CTkFrame(self.frm_phases, fg_color="transparent")
+        row1.pack(fill="x", padx=14, pady=(2, 0))
+        row2 = ctk.CTkFrame(self.frm_phases, fg_color="transparent")
+        row2.pack(fill="x", padx=14, pady=(0, 6))
+        self._phase_rows = [row1, row2]
+        self._phase_group_lbls = []
+        for gi, (gname, items) in enumerate((
+                (tr("资产发现（会扩张范围）"), PHASE_ITEMS[:12]),
+                (tr("测试执行（只碰已知资产）"), PHASE_ITEMS[12:]))):
+            glbl = ctk.CTkLabel(
+                (row1 if gi == 0 else row2), width=150, anchor="w",
+                text=("// " + gname), font=self.f_mono_sm, text_color=ORANGE)
+            glbl.pack(side="left", padx=(0, 6))
+            self._phase_group_lbls.append(glbl)
+            for key, label in items:
+                v = ctk.BooleanVar(value=False)
+                cb = ctk.CTkCheckBox(
+                    (row1 if gi == 0 else row2), text=tr(label),
+                    variable=v, font=self.f_mono_sm,
+                    checkbox_width=15, checkbox_height=15,
+                    border_width=1, fg_color=ACCENT, hover_color=ACCENT_HOVER)
+                cb.pack(side="left", padx=(0, 9))
+                self.var_phases[key] = v
 
         self.var_auth = ctk.BooleanVar(value=False)
         self.sw_auth = ctk.CTkSwitch(
@@ -1794,6 +1914,16 @@ class App(ctk.CTk):
         self.tabview.configure(segmented_button_selected_color=color,
                                segmented_button_selected_hover_color=hover)
         self.lbl_mode_tag.configure(text=code, text_color=color)
+        # 自定义模式：显示功能勾选面板；其它模式隐藏
+        try:
+            if name == "自定义":
+                self.frm_phases.pack(fill="x", pady=(6, 0))
+                if not any(v.get() for v in self.var_phases.values()):
+                    self._phases_preset_active()   # 首次切换默认勾全套（同主动模式）
+            else:
+                self.frm_phases.pack_forget()
+        except Exception:
+            pass
         if name == "主动":
             self.sw_auth.pack(side="right", padx=(0, 6))
         else:
@@ -1804,10 +1934,49 @@ class App(ctk.CTk):
         except Exception:
             pass
 
+    # ---- 自定义模式：功能点勾选快捷操作 ----
+    def _phases_setall(self, val):
+        for v in self.var_phases.values():
+            v.set(val)
+
+    def _phases_all(self):
+        self._phases_setall(True)
+
+    def _phases_none(self):
+        self._phases_setall(False)
+
+    def _phases_invert(self):
+        for v in self.var_phases.values():
+            v.set(not v.get())
+
+    def _phases_testing(self):
+        """快捷预设：只勾测试执行类——等价"只测给定范围资产"。"""
+        for k, v in self.var_phases.items():
+            v.set(k not in PHASE_DISCOVERY)
+
+    def _phases_preset_active(self):
+        """首次切到自定义的默认：勾主动模式全套（测试类全开 + 发现类全开）。"""
+        self._phases_setall(True)
+
+    def _selected_phases(self):
+        return [k for k, v in self.var_phases.items() if v.get()]
+
     def _update_adv_hint(self, mode=None):
         """高级参数按钮下方的状态行：当前模式默认开启/关闭的关键能力。"""
         mode = mode or getattr(self, "_mode", "标准")
-        if mode == "主动":
+        if mode == "定向":
+            tip = tr("✓ 定向模式：只测上方输入的 IP/域名（端口+Web+敏感路径），不发现新资产；多个目标空格/逗号分隔，支持 1.1.1.1/24 网段")
+        elif mode == "自定义":
+            sel = self._selected_phases()
+            if not sel:
+                tip = tr("自定义模式：至少勾选一个功能点")
+            elif set(sel) <= PHASE_DISCOVERY:
+                tip = tr("自定义模式：只勾了发现类——只做信息收集，不触碰目标")
+            elif not (set(sel) & PHASE_DISCOVERY):
+                tip = tr("自定义模式：只勾了测试类——只测上方给定范围资产，不发现新资产")
+            else:
+                tip = (tr("自定义模式：勾了 %d 个功能点") % len(sel))
+        elif mode == "主动":
             tip = tr("✓ 主动模式默认：敏感文件60+条 · UDP探测 · 端口TOP100 —— 高级参数可调整")
         elif mode == "复核":
             tip = tr("复核模式：疑似资产HTTP复核；敏感文件/端口需主动模式")
@@ -3059,11 +3228,23 @@ class App(ctk.CTk):
             messagebox.showerror("目标解析失败", "\n".join(errors))
             return
         if not names and not domains and not ips:
-            messagebox.showwarning("缺少目标",
-                                   "请输入单位名称 / 域名 / IP / 网段（可多个，空格或逗号分隔）")
+            messagebox.showwarning(
+                "缺少目标",
+                "请输入单位名称 / 域名 / IP / 网段\n"
+                "可输入多个，空格或逗号分隔，例如：\n"
+                "  example.com 2.2.2.2 1.1.1.1/24 某公司简称")
             return
         mode = MODE_MAP.get(self._mode, "standard")
-        if mode == "active" and not self.var_auth.get():
+        targeted = self._mode == "定向"
+        phases = self._selected_phases() if self._mode == "自定义" else []
+        if self._mode == "自定义" and not phases:
+            messagebox.showwarning("自定义模式",
+                                   "至少勾选一个功能点（勾=跑，不勾=跳过）。")
+            return
+        # 自定义勾了主动类能力（端口/复核/轻量探测/敏感路径）→ 同样要授权确认
+        custom_active = self._mode == "自定义" and (
+            {"active3", "verify", "probe3", "sensitive"} & set(phases))
+        if (mode == "active" or custom_active) and not self.var_auth.get():
             messagebox.showwarning("需要授权确认",
                                    "主动扫描会真实访问并扫描目标，请先勾选书面授权确认。")
             return
@@ -3102,7 +3283,8 @@ class App(ctk.CTk):
             full_ports=self.var_fullports.get(),
             out=outdir,
             debug_provider=self.var_debug.get(),
-            sensitive=self.var_sensitive.get(),
+            sensitive=(None if self._mode == "自定义"
+                       else self.var_sensitive.get()),
             probe_interval=0.0,
             webhook=self.var_webhook.get().strip(),
             ext=self.var_ext.get(),
@@ -3118,7 +3300,19 @@ class App(ctk.CTk):
             only_scope=self.var_only_scope.get(),
             keep=_to_int(self.var_keep.get(), 0),
             udp=self.var_udp.get(),
+            targeted=targeted,
+            phases=phases,
         )
+        if self._mode == "自定义":
+            # 勾选项与底层开关对齐：勾=开，不勾=关（build_args 只认 mode）
+            args.verify = "verify" in phases
+            args.probe_found = "probe3" in phases
+            args.no_probe = False
+            args.no_ext = "ext" not in phases
+            args.no_hints = "risk_hints" not in phases
+            args.no_apps = "apps" not in phases
+            args.no_providers = "providers" not in phases
+            args.no_discover = "bootstrap" not in phases
         self._last_out_dir = args.out
         self._last_watch = max(0, int(getattr(args, "watch", 0) or 0))
         if getattr(self, "_auto_timer", None):

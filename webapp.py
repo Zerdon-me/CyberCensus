@@ -104,15 +104,42 @@ def _start_scan(payload):
         return False, "目标过多（上限 %d 个），分批扫描" % MAX_TARGETS
 
     mode = payload.get("mode") or "standard"
-    if mode not in ("passive", "standard", "verify", "active"):
-        return False, "mode 必须是 passive/standard/verify/active"
-    if mode == "active" and not payload.get("authorized"):
-        return False, "主动扫描需确认已获书面授权（authorized: true）"
+    if mode not in ("passive", "standard", "verify", "active",
+                    "targeted", "custom"):
+        return False, ("mode 必须是 passive/standard/verify/active/"
+                       "targeted/custom")
+    # 自定义模式：阶段白名单（勾哪些跑哪些）
+    phases = [str(p).strip() for p in (payload.get("phases") or [])
+              if str(p).strip()]
+    if mode == "custom" and not phases:
+        return False, "自定义模式至少勾选一个阶段（phases 列表）"
+    if mode == "targeted":
+        mode_engine = "active"       # 定向=只测给定资产 → 端口/敏感路径全开
+    elif mode == "custom":
+        mode_engine = ("active" if "active3" in phases else
+                       "verify" if "verify" in phases else "standard")
+    else:
+        mode_engine = mode
+    needs_auth = (mode_engine in ("active", "verify")) or mode == "targeted"
+    if needs_auth and not payload.get("authorized"):
+        return False, "主动/定向/含主动类自定义需确认已获书面授权（authorized: true）"
 
-    args = cc.build_args(mode, platforms=[],
+    args = cc.build_args(mode_engine, platforms=[],
                          threads=int(payload.get("threads") or 20),
-                         out=payload.get("out") or "cybercensus_out")
+                         out=payload.get("out") or "cybercensus_out",
+                         targeted=(mode == "targeted"),
+                         phases=(phases if mode == "custom" else None))
     args.udp = bool(payload.get("udp"))   # build_args 已含 active 约束
+    if mode == "custom":
+        # 勾选项与底层开关对齐：勾=开，不勾=关
+        args.verify = "verify" in phases
+        args.probe_found = "probe3" in phases
+        args.no_probe = False
+        args.no_ext = "ext" not in phases
+        args.no_hints = "risk_hints" not in phases
+        args.no_apps = "apps" not in phases
+        args.no_providers = "providers" not in phases
+        args.no_discover = "bootstrap" not in phases
 
     outdir = args.out
     resume = payload.get("resume") or ""

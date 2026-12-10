@@ -298,15 +298,67 @@ const MODES = [
   ["verify","复核","存活复核"],
   ["active","主动","端口+敏感路径"],
   ["scope","筛选器","清单分类"],
+  ["targeted","定向","只测给定资产"],
+  ["custom","自定义","逐项勾选"],
+];
+// 自定义模式：全部功能点（勾=跑，不勾=跳过）；与引擎 PHASE_LABELS 一一对应
+const PHASES = [
+  ["bootstrap","名称自举"],["keyword","关键词检索"],["passive","被动收集"],
+  ["pivots","归属扩展"],["related","关联扩展"],["ip_neighbors","同IP邻居"],
+  ["risk_hints","风险情报"],["weixin","公众号挖掘"],["apps","APP发现"],
+  ["providers","测绘平台"],["wayback","历史路径"],["asn","ASN扩展"],
+];
+const PHASES_TEST = [
+  ["ext","外部引擎"],["active3","端口扫描"],["verify","疑似复核"],
+  ["probe3","轻量探测"],["sensitive","敏感路径"],["paths","路径线索"],
+  ["packages","包分析"],["js","JS挖掘"],
 ];
 document.getElementById("modes").innerHTML = MODES.map(m =>
   `<div class="mode${m[0]==="standard"?" on":""}" data-m="${m[0]}"><b>${m[1]}</b><span>${m[2]}</span></div>`).join("");
 document.querySelectorAll(".mode").forEach(el => el.onclick = () => {
   document.querySelectorAll(".mode").forEach(x => x.classList.remove("on"));
   el.classList.add("on"); mode = el.dataset.m;
-  document.getElementById("authline").style.display = mode === "active" ? "block" : "none";
+  document.getElementById("authline").style.display =
+    (mode === "active" || mode === "targeted" ||
+     (mode === "custom" && document.querySelector("#phasetest input:checked"))) ? "block" : "none";
+  document.getElementById("phaseline").style.display = mode === "custom" ? "block" : "none";
 });
 document.getElementById("authline").style.display = "none";
+
+// 自定义阶段勾选面板（插在授权行旁，默认隐藏）
+(function(){
+  const line = document.getElementById("authline");
+  if (!line) return;
+  const div = document.createElement("div");
+  div.id = "phaseline"; div.style.display = "none";
+  div.style.cssText += ";margin:8px 0;padding:10px 12px;border:1px solid var(--stroke);border-radius:8px;";
+  div.innerHTML =
+    `<div style="font-size:12px;opacity:.75;margin-bottom:6px">// 自定义功能点（勾=跑，不勾=跳过）
+       <a id="ph_all" style="margin-left:10px;cursor:pointer;text-decoration:underline">全选</a>
+       <a id="ph_none" style="margin-left:8px;cursor:pointer;text-decoration:underline">全不选</a>
+       <a id="ph_test" style="margin-left:8px;cursor:pointer;text-decoration:underline">仅测试类（只测给定范围）</a></div>
+     <div style="font-size:12px;opacity:.7;margin:2px 0">// 资产发现（会扩张范围）</div>
+     <div id="phasedisc" style="display:flex;flex-wrap:wrap;gap:4px 14px"></div>
+     <div style="font-size:12px;opacity:.7;margin:6px 0 2px">// 测试执行（只碰已知资产）</div>
+     <div id="phasetest" style="display:flex;flex-wrap:wrap;gap:4px 14px"></div>`;
+  line.parentNode.insertBefore(div, line.nextSibling);
+  const mk = (arr, host) => {
+    host.innerHTML = arr.map(p =>
+      `<label style="font-size:13px"><input type="checkbox" data-ph="${p[0]}"> ${p[1]}</label>`).join("");
+  };
+  mk(PHASES, div.querySelector("#phasedisc"));
+  mk(PHASES_TEST, div.querySelector("#phasetest"));
+  const boxes = () => [...div.querySelectorAll("input[data-ph]")];
+  div.querySelector("#ph_all").onclick = () => boxes().forEach(b => b.checked = true);
+  div.querySelector("#ph_none").onclick = () => boxes().forEach(b => b.checked = false);
+  div.querySelector("#ph_test").onclick = () => boxes().forEach(
+    b => b.checked = PHASES.some(p => p[0] === b.dataset.ph) ? false : true);
+  boxes().forEach(b => b.onchange = () => {
+    document.getElementById("authline").style.display =
+      (mode === "active" || mode === "targeted" ||
+       (mode === "custom" && div.querySelector("#phasetest input:checked"))) ? "block" : "none";
+  });
+})();
 
 document.querySelectorAll(".navitem").forEach(el => el.onclick = () => {
   document.querySelectorAll(".navitem").forEach(x => x.classList.remove("on"));
@@ -388,7 +440,14 @@ document.getElementById("start").onclick = async () => {
   const body = {target: document.getElementById("target").value, mode,
                 threads: +document.getElementById("threads").value,
                 out: document.getElementById("outdir").value.trim() || "cybercensus_out"};
-  if (mode === "active") body.authorized = document.getElementById("auth").checked;
+  if (mode === "active" || mode === "targeted" ||
+      (mode === "custom" && document.querySelector("#phasetest input:checked")))
+    body.authorized = document.getElementById("auth").checked;
+  if (mode === "custom") {
+    body.phases = [...document.querySelectorAll("input[data-ph]:checked")]
+      .map(b => b.dataset.ph);
+    if (!body.phases.length) { alert("自定义模式：至少勾选一个功能点"); return; }
+  }
   const r = await api("/api/scan", body);
   if (!r.ok) alert(r.msg); else { logCursor = 0; document.querySelectorAll("#log").forEach(el => el.textContent = ""); }
 };

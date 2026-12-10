@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.23.6"
+__version__ = "0.24.0"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -9262,6 +9262,11 @@ def build_parser():
     p.add_argument("--path-limit", type=int, default=30, dest="path_limit",
                    help="路径线索采集最多覆盖多少个 Web 资产（默认30）")
     p.add_argument("--yes", action="store_true", help="跳过主动扫描的授权确认")
+    p.add_argument("--targeted", action="store_true", dest="targeted",
+                   help="定向扫描：只测给定 IP/域名（端口+Web+敏感路径），跳过子域名收集与资产发现——资产范围已由客户提供时用")
+    p.add_argument("--phases", default="", dest="phases", metavar="LIST",
+                   help="自定义模式：只跑指定阶段（逗号分隔，全部可选：%s）"
+                        % ",".join(sorted(_ALL_PHASES)))
     p.add_argument("--resume", default="", metavar="FILE",
                    help="从断点文件继续扫描（「停止并输出」自动保存的 checkpoint_*.json）")
     p.add_argument("--web", action="store_true",
@@ -9307,6 +9312,23 @@ def build_parser():
     g.add_argument("--verify-limit", type=int, default=0,
                    help="--verify 时最多复核多少个（0=默认上限）")
     return p
+
+
+# 全部可控阶段：发现类（会扩张资产范围）+ 测试类（只碰已确定资产）
+_DISCOVERY_PHASES = frozenset({
+    "bootstrap", "keyword", "passive", "pivots", "related", "ip_neighbors",
+    "risk_hints", "weixin", "apps", "providers", "wayback"})
+_ALL_PHASES = frozenset(_DISCOVERY_PHASES | {
+    "asn", "ext", "active3", "verify", "probe3", "sensitive", "paths",
+    "packages", "js"})
+PHASE_LABELS = {
+    "bootstrap": "名称自举", "keyword": "关键词检索", "passive": "被动收集",
+    "pivots": "归属扩展", "related": "关联扩展", "ip_neighbors": "同IP邻居",
+    "risk_hints": "风险情报", "weixin": "公众号挖掘", "apps": "APP发现",
+    "providers": "测绘平台", "wayback": "历史路径", "asn": "ASN扩展",
+    "ext": "外部引擎", "active3": "端口扫描", "verify": "疑似复核",
+    "probe3": "轻量探测", "sensitive": "敏感路径", "paths": "路径线索",
+    "packages": "包分析", "js": "JS挖掘"}
 
 
 def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
@@ -9386,6 +9408,26 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
             bucket["seeds"] = bucket["seeds"][:20]
         save_alias_cache(cache)
 
+    # 定向扫描模式：资产范围已由客户提供（IP/域名清单），只做锚点+端口+Web+
+    # 敏感路径，跳过子域名收集与所有资产发现阶段（不扩张范围）
+    targeted = bool(getattr(args, "targeted", False))
+    if targeted:
+        log("== 定向扫描模式：只测给定资产（端口/Web/敏感路径），不发现新资产 ==", "#")
+    # 自定义模式：阶段白名单——勾了哪些阶段跑哪些（None/空=按模式默认全跑）。
+    # 典型用法：只勾 active3+sensitive+paths+js 就是「只测客户给定范围」的定向语义
+    _sel = getattr(args, "phases", None)
+    if isinstance(_sel, str):
+        _sel = [x.strip() for x in _sel.split(",") if x.strip()]
+    if _sel:
+        _on = set(_sel)
+        skip = set(_ALL_PHASES) - _on
+        log("== 自定义模式：启用阶段 %s ==" % "、".join(
+            sorted(PHASE_LABELS.get(p, p) for p in _on)), "#")
+    else:
+        skip = set()
+    if targeted:
+        skip |= _DISCOVERY_PHASES
+
     # 极速模式：网络扫描的瓶颈是 RTT/限速，不是算力；用"少而快"换速度
     fast = bool(getattr(args, "fast", False))
     if fast:
@@ -9406,7 +9448,9 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
 
     # 名称模式没有域名时：先用搜索引擎自举官网域名（无需平台 Key），
     # 再走 crt.sh 组织名反查兜底
-    if names and not domains and not ips and "bootstrap" not in eng._phases_done:
+    if names and not domains and not ips and not targeted \
+            and "bootstrap" not in skip \
+            and "bootstrap" not in eng._phases_done:
         progress(4, "名称自举：搜索引擎找官网")
         if not getattr(args, "no_discover", False):
             eng.discover_names_to_domains()
@@ -9422,78 +9466,86 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
     if not _stopped():
         # 区县级/非常规短名的内容线索（搜索引擎只读，不触碰目标）
         if names and not getattr(args, "no_discover", False) and not fast \
-                and "keyword" not in eng._phases_done:
+                and "keyword" not in skip and "keyword" not in eng._phases_done:
             progress(18, "关键词内容检索")
             eng.collect_keyword_leads()
         eng._phase_done("keyword")
-        if "passive" not in eng._phases_done:
+        if "passive" not in skip and "passive" not in eng._phases_done:
             progress(25, "被动收集（第三方数据源）")
             eng.collect_passive()
         eng._phase_done("passive")
-        if not fast:
+        if not fast and "pivots" not in skip:
             if "pivots" not in eng._phases_done:
                 progress(44, "归属扩展（统计ID/令牌/证书）")
                 eng.expand_identity_pivots()
             eng._phase_done("pivots")
-            if "related" not in eng._phases_done:
+            if "related" not in skip and "related" not in eng._phases_done:
                 progress(46, "关联扩展（证书O=精确反查）")
                 eng.expand_related_assets()
             eng._phase_done("related")
         # 同 IP 邻居验证：共享主机邻居必须页面互证才入台账（实测降噪关键）
-        if not _stopped() and not fast and "ip_neighbors" not in eng._phases_done:
+        if not _stopped() and not fast and "ip_neighbors" not in skip \
+                and "ip_neighbors" not in eng._phases_done:
             progress(47, "同IP邻居验证")
             eng.verify_ip_neighbors()
         eng._phase_done("ip_neighbors")
-        if getattr(args, "scan_asn", False) and "asn" not in eng._phases_done:
+        if getattr(args, "scan_asn", False) and "asn" not in skip \
+                and "asn" not in eng._phases_done:
             progress(47, "ASN 网段扩展")
             asns = set(getattr(args, "asn", None) or []) | set(eng.anchor["asns"])
             eng.expand_asn_scope(asns, scan=True)
         eng._phase_done("asn")
         # 搜索引擎风险情报（dork：后台入口 / GitHub 泄露，不触碰目标）
-        if not getattr(args, "no_hints", False) \
+        if not getattr(args, "no_hints", False) and "risk_hints" not in skip \
                 and "risk_hints" not in eng._phases_done:
             progress(45, "搜索引擎风险情报")
             eng.collect_risk_hints()
         eng._phase_done("risk_hints")
         # 公众号文章域名挖掘（文档阶段六；需探测验证，纯被动/极速模式跳过）
-        if not args.no_probe and not fast and "weixin" not in eng._phases_done:
+        if not args.no_probe and not fast and "weixin" not in skip \
+                and "weixin" not in eng._phases_done:
             progress(48, "公众号文章域名挖掘")
             eng.mine_weixin_domains()
         eng._phase_done("weixin")
         # 移动端 APP 发现（App Store 免费 API，第三方查询不触碰目标）
-        if not getattr(args, "no_apps", False) and "apps" not in eng._phases_done:
+        if not getattr(args, "no_apps", False) and "apps" not in skip \
+                and "apps" not in eng._phases_done:
             progress(51, "移动端 APP 发现")
             eng.discover_apps()
         eng._phase_done("apps")
         # 多平台聚合（FOFA / 0.zone / Hunter / DayDayMap）
-        if not args.no_providers and "providers" not in eng._phases_done:
+        if not args.no_providers and "providers" not in skip \
+                and "providers" not in eng._phases_done:
             progress(54, "测绘平台聚合")
             eng.collect_providers()
             eng.merge_providers()
         eng._phase_done("providers")
     # Wayback 历史路径（纯第三方数据，不触碰目标；极速模式跳过）
-    if not _stopped() and not fast and "wayback" not in eng._phases_done:
+    if not _stopped() and not fast and "wayback" not in skip \
+            and "wayback" not in eng._phases_done:
         progress(58, "Wayback 历史路径")
         eng.mine_wayback_paths()
     eng._phase_done("wayback")
     # 外部引擎联动（本机装了就调：subfinder / httpx / wafw00f / nuclei）
     if not _stopped() and not getattr(args, "no_ext", False) \
-            and "ext" not in eng._phases_done:
+            and "ext" not in skip and "ext" not in eng._phases_done:
         progress(62, "增强引擎联动")
         eng.run_external_tools(getattr(args, "ext_tools", None))
     eng._phase_done("ext")
     if not _stopped():
-        if args.active and "active3" not in eng._phases_done:
+        if args.active and "active3" not in skip \
+                and "active3" not in eng._phases_done:
             progress(70, "主动探测/端口扫描")
             eng.scan_active()
             progress(82, "主动扫描完成")
             eng._phase_done("active3")
-        elif args.verify and not args.no_probe and "verify" not in eng._phases_done:
+        elif args.verify and not args.no_probe and "verify" not in skip \
+                and "verify" not in eng._phases_done:
             progress(78, "疑似资产复核")
             eng.evaluate()          # 先分级，复核只针对疑似/存疑
             eng.verify_suspects(limit=args.verify_limit)
             eng._phase_done("verify")
-        elif args.probe_found and not args.no_probe \
+        elif args.probe_found and not args.no_probe and "probe3" not in skip \
                 and "probe3" not in eng._phases_done:
             log("== 阶段3: 轻量探测（对被动发现的主机做 HTTP 探测）==", "#")
             progress(78, "轻量 HTTP 探测")
@@ -9502,7 +9554,8 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
             eng._phase_done("probe3")
         # 敏感路径探测：显式 --sensitive 或 active 模式默认开（--no-sensitive 强制关）
         do_sens = (not getattr(args, "no_sensitive", False)) and (
-            getattr(args, "sensitive", False) or args.active)
+            getattr(args, "sensitive", False) or args.active) \
+            and "sensitive" not in skip
         if do_sens and not _stopped() and "sensitive" not in eng._phases_done:
             sens_limit = int(getattr(args, "sensitive_limit", 200) or 200)
             progress(85, "敏感路径探测")
@@ -9510,17 +9563,18 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
             eng._phase_done("sensitive")
     if not _stopped():
         # 路径/接口线索：robots.txt + sitemap.xml（主动 GET，不逐个探测路径）
-        if not args.no_probe and not fast and "paths" not in eng._phases_done:
+        if not args.no_probe and not fast and "paths" not in skip \
+                and "paths" not in eng._phases_done:
             progress(90, "路径/接口线索")
             eng.harvest_paths(limit=int(getattr(args, "path_limit", 30) or 30))
         eng._phase_done("paths")
         # APP/小程序包静态分析（本地包，用户提供）→ 候选域名
-        if "packages" not in eng._phases_done:
+        if "packages" not in skip and "packages" not in eng._phases_done:
             progress(92, "APP/小程序包分析")
             eng.analyze_packages(getattr(args, "app_packages", []))
         eng._phase_done("packages")
         # JS 文件挖掘（域名 + 密钥特征）→ 页面外链 + 包内候选互证
-        if not fast and "js" not in eng._phases_done:
+        if not fast and "js" not in skip and "js" not in eng._phases_done:
             progress(94, "JS 文件挖掘")
             eng.mine_js_secrets()
             eng.mine_and_verify_refs(limit=10)
@@ -9590,7 +9644,8 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
                formats=None, sensitive=None, probe_interval=0.0, webhook="",
                ext=True, packages=None, intel="", fast=False, paths=True,
                provider_keyword=False, asn="", scan_asn=False, watch=0,
-               scope_file="", only_scope=False, keep=0, udp=False):
+               scope_file="", only_scope=False, keep=0, udp=False,
+               targeted=False, phases=None):
     """由界面选择构造 argparse.Namespace（与 CLI 参数一一对应）。
 
     mode: passive / standard / verify / active
@@ -9599,10 +9654,12 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
     ext: 调用本机已安装的外部工具（subfinder/httpx/wafw00f/nuclei）
     """
     active = (mode == "active")
+    if phases and "active3" in phases:
+        active = True   # 自定义模式勾了端口扫描 → 按主动语义放行
     if scan_asn:
         active = True   # 扫描 ASN 网段属于主动行为
     if sensitive is None:
-        sensitive = active
+        sensitive = ("sensitive" in phases) if phases else active
     args = argparse.Namespace(
         beian="",
         threads=max(1, int(threads)),
@@ -9653,6 +9710,8 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
         udp=bool(udp and active),
         udp_ports="",
         resume="",
+        targeted=bool(targeted),
+        phases=[p.strip() for p in (phases or []) if p and p.strip()] or None,
         yes=True,   # 授权确认由界面/服务层承担，不再走 input()
     )
     # 端口列表（与 CLI main 相同的优先级：字典 > 自定义 > top > 内置全表）
