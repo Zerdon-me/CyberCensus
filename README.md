@@ -88,7 +88,8 @@
 **版本更新检查**（Linux/CLI 与 Windows GUI 一视同仁，双通道：GitHub 主源 + GitCode 镜像兜底）：
 
 ```bash
-./cybercensus --check-update
+./cybercensus --check-update              # 检查新版本
+./cybercensus --apply-update <包文件>      # 下载好的发行包一键安装
 # 输出最新版本、发布页与 Linux 包下载镜像列表；
 # Web 控制台「关于引擎」页也有一键检查 + 「下载到服务器」按钮
 ```
@@ -166,7 +167,7 @@ pyinstaller --onefile --windowed --name CyberCensus --collect-all customtkinter 
 - **端口预设与字典**：高级参数可选择 top 100 / 1000 / 10000、自定义端口或上传端口字典文件；全端口扫描仍保留
 - **简约风界面「晴简 Clear」**：昼白（默认）/ 夜黑两主题一键**即时切换**（无需重启，扫描结果/输入/日志全保留）；**中英双语即时切换**；夜黑下标题栏自动变深色（Windows DWM）；头栏 logo 跟随主题
 - **窗口自适应**：默认开窗约 80% 屏幅居中；窗口缩小时**响应式缩放**（字号/间距/侧栏/表格列宽自动收紧），任意窗口比例都能看清全部功能；**侧栏可上下滚动**，配置再多也不截断
-- **应用内检查更新**：左侧栏「⟳ 检查更新」对比 GitHub/GitCode 最新发行版，发现新版显示发行说明并**一键下载**（双镜像自动兜底，带进度条）；启动后也会静默检查一次，有新版才提示
+- **应用内检查更新 + 一键全自动更新**：左侧栏「⟳ 检查更新」对比 GitHub/GitCode 最新发行版，发现新版点「⚡ 一键更新并重启」即自动完成 下载（双镜像兜底、进度条）→ SHA256 官方校验 → 替换安装 → 重启新版，全程免手动；也可选「仅下载完整包」自行安装；启动后也会静默检查一次，有新版才提示
 - **首次启动条款确认**：第一次打开会要求确认“仅限自有或已获书面授权的目标 + 已阅读 TERMS”，同意后才能扫描；左侧「关于 / 使用条款」可随时查看版本、许可证和条款
 - **报告页脚**：导出的 HTML/PDF/Word/TXT/Markdown 报告自动带授权声明、项目链接和版本号
 - **复制与导出**：选中后「复制URL」/「复制主机」直接进剪贴板，方便粘贴到浏览器或扫描器；「导出选中CSV」保存主机、IP、端口、URL、归属说明与完整证据
@@ -829,7 +830,7 @@ trackings, registry_ids, asn, asn_org, verify_tokens, cloud
 38. **资产关系图谱**：JSON 输出 `asset_graph`（nodes/edges），HTML 报告内置可交互 canvas（悬停查看、滚轮预留），Markdown/Word 报告输出关系摘要。链路包括 主机→IP→ASN、证书 O=、RDAP 注册人、统计 ID、验证令牌。
 39. **IPv6 被动资产收集**：DNS 查询含 AAAA 记录；SPF `ip6:` 授权地址收集；存活资产探测后自动解析 AAAA 存入 `ipv6` 字段（CSV 独立列、JSON `ipv6_prefixes` 汇总）。v6 网段无法扫描（一个 /64 是 2^64），全部走被动痕迹收集——v6 资产进台账但不参与主动探测。
 40. **证据链结构化导出（STIX 风格 JSONL）**：选 `json` 格式时同时输出 `cybercensus_时间戳_stix.jsonl`，每行一个对象：证据解析成 `{type, weight(A/B/C), value}`（19 种稳定类型码：beian-match / cert-org-match / footer-authority-match / email-match / human-review…）、STIX 2.1 `pattern`（domain-name/ipv4-addr 可检测表达式）、`belongs-to` relationship 与强度标注（strong/medium/weak）。确认资产直接喂 SIEM 当高置信 IOC，消费端规范见 [`docs/plugin-dev.md`](docs/plugin-dev.md) 第 4 节。
-41. **应用内检查更新**：左侧栏「⟳ 检查更新」拉取 GitHub/GitCode 最新 Release 对比当前版本；发现新版显示发行说明全文并支持**一键下载 Win64 完整包**（GitHub/GitCode 双镜像，单个镜像失败自动切换，带下载进度条），完成后可从资源管理器定位文件。启动 5 秒后也静默检查一次，有新版才在日志提示；无网/限流完全静默不打扰。
+41. **应用内检查更新 + 一键全自动更新**：左侧栏「⟳ 检查更新」拉取 GitHub/GitCode 最新 Release 对比当前版本；发现新版点「⚡ 一键更新并重启」自动完成 下载→SHA256 校验→替换→重启（旧目录自动备份失败回滚），或「仅下载完整包」自行安装（GitHub/GitCode 双镜像，单个镜像失败自动切换，带下载进度条），完成后可从资源管理器定位文件。启动 5 秒后也静默检查一次，有新版才在日志提示；无网/限流完全静默不打扰。
 42. **同 IP 邻居降级为线索（误报治理，v0.19.0）**：reverse-ip / RapidDNS / Shodan InternetDB 反查出的同 IP 邻居域名**不再直接生成资产**。部署在同一服务器上的站点可能是云厂商共享主机、其他租户或同机房无关业务（为统一管理放在一起的除外），"同 IP"本身不构成归属证据。邻居域名必须经页面证据互证（标题/证书 O=/信用代码/页脚单位）才入台账；纯被动模式落「风险线索」供人工翻。实测某目标单位类目标：存疑清单里大量"同 IP 邻居"噪音由此消除。
 43. **UDP 服务探测（`--udp`，仅主动）**：默认关。对常见 UDP 端口（DNS 53 / NTP 123 / SNMP 161 / NetBIOS 137 / SSDP 1900 / mDNS 5353 / TFTP 69 / SIP 5060）发最小协议探测包（version.bind / NTP client / SNMP GET sysDescr / M-SEARCH 等）。**UDP 无响应≠关闭**（防火墙丢包与服务静默无法区分），所以只把"有响应"的端口作为发现结果，响应内容解析成标签（SNMP 非 public community 提示、SSDP SERVER 头、DNS version.bind 值）。可用 `--udp-ports` 自定义端口。GUI「高级参数 → UDP探测(仅主动)」。
 44. **新媒体痕迹检索（公众号/小程序/安卓 APP，被动零触碰）**：微信不公开公众号/小程序枚举接口、机构类安卓 APP 通常不上 App Store——这些是数据源边界，不是工具 bug。v0.19.0 起补了一条**网页痕迹通道**：多引擎搜"单位名 + 小程序 / app 下载"限定在 mp.weixin.qq.com / 酷安 / 豌豆荚 / 华为 / 小米应用市场收录页，命中的市场页/文章页列入报告「风险线索」（含小程序提及），文章页正文域名反挖并互证后入锚点。`--no-apps` 可关。诚实边界：无法枚举小程序列表本身，只能挖公开提及。
