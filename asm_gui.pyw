@@ -122,16 +122,26 @@ I18N = {
         "测试执行（只碰已知资产）": "Testing (known assets only)",
         "全选": "All", "全不选": "None", "反选": "Invert",
         "仅测试类": "Test only",
-        "名称自举": "Bootstrap", "关键词检索": "Keyword search",
-        "被动收集": "Passive collect", "归属扩展": "Identity pivots",
-        "关联扩展": "Related expand", "同IP邻居": "IP neighbors",
-        "风险情报": "Risk intel", "公众号挖掘": "WeChat mining",
-        "APP发现": "App discovery", "测绘平台": "Providers",
-        "历史路径": "Wayback", "ASN扩展": "ASN scope",
-        "外部引擎": "External tools", "端口扫描": "Port scan",
-        "疑似复核": "Verify", "轻量探测": "Light probe",
-        "敏感路径": "Sensitive paths", "路径线索": "Path leads",
-        "包分析": "Package analysis", "JS挖掘": "JS mining",
+        "输入名称→找官网域名": "Name -> find official site",
+        "搜索引擎找内容线索": "Search engine content leads",
+        "子域名挖掘（被动，不碰目标）": "Subdomain mining (passive)",
+        "统计ID/令牌反查资产": "Stat-ID / token pivot",
+        "证书组织名反查资产": "Cert org pivot",
+        "同IP旁站反查": "Same-IP neighbor lookup",
+        "搜索引擎找后台/泄露": "Dork: backends / leaks",
+        "公众号文章挖域名": "WeChat article mining",
+        "应用商店找APP": "App store discovery",
+        "测绘平台查资产(FOFA/鹰图等)": "Cyber-map providers",
+        "历史URL归档(Wayback)": "Wayback archive",
+        "ASN网段资产": "ASN netblock assets",
+        "外部工具联动(subfinder子域名等)": "External tools (subfinder etc.)",
+        "端口扫描": "Port scan",
+        "疑似资产存活复核": "Verify suspects",
+        "HTTP存活探测": "HTTP alive probe",
+        "敏感文件探测(.git/.env/备份)": "Sensitive files (.git/.env)",
+        "robots/sitemap路径采集": "robots/sitemap harvest",
+        "APP包提域名(本地文件)": "App package analysis",
+        "JS文件挖接口/密钥": "JS secrets mining",
         "判定基准：%s": "Attribution basis: %s",
         "选择待分类的资产清单（每行一个 URL/域名/IP）":
             "Pick asset list to classify (one URL/domain/IP per line)",
@@ -230,47 +240,47 @@ I18N = {
         "// ADVANCED  ·  高级参数（修改后立即生效）":
             "// ADVANCED  ·  changes apply immediately",
         "高级参数 · CyberCensus": "Advanced · CyberCensus",
-        "并发线程": "Threads", "平台翻页": "Pages",
-        "打印平台查询语句（排障）": "Print platform queries (debug)",
-        "常用端口前N": "Top ports", "自定义端口": "Custom ports",
-        "全端口(慢)": "All ports (slow)", "C段扩展(仅主动)": "/24 expand (active)",
-        "UDP探测(仅主动)": "UDP probe (active)",
+        "同时跑几路": "Concurrency", "每平台取几页": "Pages / source",
+        "调试：显示平台查询语句": "Debug: show queries",
+        "端口扫描范围": "Port range", "自定义端口": "Custom ports",
+        "扫全部65535端口(很慢)": "All 65535 ports (slow)", "扫主IP所在C段(需授权)": "Scan /24 (auth req)",
+        "UDP端口探测(需授权,慢)": "UDP probe (auth, slow)",
         "输出目录": "Output dir",
-        "敏感路径探测(.git/.env等，主动模式必查)":
-            "Sensitive paths (.git/.env etc., active mode)",
-        "调用增强引擎(subfinder/httpx/wafw00f/nuclei，本机安装)":
-            "External engines (subfinder/httpx/wafw00f/nuclei, local install)",
-        "告警Webhook": "Webhook",
+        "敏感文件探测(.git/.env/备份/后台)":
+            "Sensitive files (.git/.env/backups)",
+        "本机装的外部工具参与(subfinder等)":
+            "Use local engines (subfinder etc.)",
+        "扫完通知机器人": "Notify webhook",
         "钉钉/企业微信/飞书机器人 URL（可选）":
             "DingTalk/WeCom/Feishu bot URL (optional)",
-        "APP/小程序包": "APK / mini-app",
+        "APP/小程序包(本地)": "APP packages",
         "APK / .wxapkg 文件或目录，多个用 ; 分隔（本地静态扫描）":
             "APK / .wxapkg files or dir, ; separated (static scan)",
-        "理解结果JSON": "Intel JSON",
+        "外部理解结果JSON(可选)": "Intel JSON (opt)",
         "外部模型/子 agent 产出的 intel.json（别名/查询词/候选域）":
             "intel.json from external model/agent (aliases/queries/candidates)",
-        "极速模式：跳过慢速阶段、缩短超时、提高并发（覆盖会下降）":
-            "Turbo mode: skip slow stages, shorter timeouts, higher concurrency (coverage drops)",
-        "采集路径线索：robots.txt / sitemap.xml / 前端 JS API（主动 GET）":
-            "Path hints: robots.txt / sitemap.xml / JS APIs (active GET)",
-        "平台关键词检索：title/body 搜短名（如“某区移动”，仅疑似线索）":
-            "Platform keyword search for short names (suspected leads only)",
-        "目标 ASN": "Target ASN",
+        "快速模式：跳过慢阶段换速度（覆盖会下降）":
+            "Fast mode (less coverage)",
+        "采集 robots/sitemap/前端接口路径":
+            "Harvest robots/sitemap/API paths",
+        "测绘平台按名称关键词搜(区县短名用)":
+            "Provider keyword search",
+        "目标 ASN(运营商网段)": "Target ASN",
         "AS12345（可多个，逗号分隔）；只列宣告网段作线索":
             "AS12345 (multiple, comma separated); lists announced prefixes as leads",
-        "扫描这些网段（授权！上限 4096 IP）":
-            "Scan these prefixes (authorized! max 4096 IPs)",
-        "持续监控": "Monitor",
+        "扫这些网段(需授权!上限4096 IP)":
+            "Scan nets (auth! 4096 IP max)",
+        "持续监控(分钟)": "Watch (min)",
         "分钟；0=关闭。每轮扫描结束自动重扫并对比基线（Ctrl+C/关闭窗口停止）":
             "min; 0=off. Auto re-scan & compare baseline each round (Ctrl+C stops)",
-        "资产范围文件": "Scope file",
+        "资产范围文件(客户清单)": "Scope file",
         "每行一个 URL/域名/IP，结果标注为 范围内/相似/无关":
             "One URL/domain/IP per line; results tagged in-scope/similar/other",
-        "只看范围内/相似资产（过滤无关项）": "Only in-scope/similar (filter others)",
-        "报告保留": "Keep reports",
+        "只看范围内/相似资产(过滤无关)": "In-scope only (filter)",
+        "报告保留(轮数)": "Keep reports",
         "轮；0=不清理。长期巡航建议 20~50，只删旧报告不动基线":
             "rounds; 0=keep all. For long cruises 20~50 is recommended",
-        "端口字典": "Ports file",
+        "端口字典(自定义列表)": "Ports dict file",
         "端口字典文件：每行/逗号分隔，支持 8000-8100 与 # 注释":
             "Ports file: per-line/comma separated, ranges 8000-8100, # comments",
         "提示：平台翻页越多越慢、越费配额；全端口扫描建议仅在授权窗口期使用。":
@@ -439,27 +449,27 @@ MODE_HINTS = {
 # 自定义模式：全部功能点勾选项（与引擎 PHASE_LABELS 同名一一对应）
 PHASE_ITEMS = [
     # 资产发现类（会扩张范围）
-    ("bootstrap",  "名称自举"),
-    ("keyword",    "关键词检索"),
-    ("passive",    "被动收集"),
-    ("pivots",     "归属扩展"),
-    ("related",    "关联扩展"),
-    ("ip_neighbors", "同IP邻居"),
-    ("risk_hints", "风险情报"),
-    ("weixin",     "公众号挖掘"),
-    ("apps",       "APP发现"),
-    ("providers",  "测绘平台"),
-    ("wayback",    "历史路径"),
-    ("asn",        "ASN扩展"),
+    ("bootstrap",  "输入名称→找官网域名"),
+    ("keyword",    "搜索引擎找内容线索"),
+    ("passive",    "子域名挖掘（被动，不碰目标）"),
+    ("pivots",     "统计ID/令牌反查资产"),
+    ("related",    "证书组织名反查资产"),
+    ("ip_neighbors", "同IP旁站反查"),
+    ("risk_hints", "搜索引擎找后台/泄露"),
+    ("weixin",     "公众号文章挖域名"),
+    ("apps",       "应用商店找APP"),
+    ("providers",  "测绘平台查资产(FOFA/鹰图等)"),
+    ("wayback",    "历史URL归档(Wayback)"),
+    ("asn",        "ASN网段资产"),
     # 测试执行类（只碰已知资产）
-    ("ext",        "外部引擎"),
+    ("ext",        "外部工具联动(subfinder子域名等)"),
     ("active3",    "端口扫描"),
-    ("verify",     "疑似复核"),
-    ("probe3",     "轻量探测"),
-    ("sensitive",  "敏感路径"),
-    ("paths",      "路径线索"),
-    ("packages",   "包分析"),
-    ("js",         "JS挖掘"),
+    ("verify",     "疑似资产存活复核"),
+    ("probe3",     "HTTP存活探测"),
+    ("sensitive",  "敏感文件探测(.git/.env/备份)"),
+    ("paths",      "robots/sitemap路径采集"),
+    ("packages",   "APP包提域名(本地文件)"),
+    ("js",         "JS文件挖接口/密钥"),
 ]
 PHASE_DISCOVERY = {k for k, _ in PHASE_ITEMS[:12]}
 # 模式视觉标识：(英文代号, 主色, 悬停色, 一句话说明, 卡片能力标签)
@@ -1405,9 +1415,10 @@ class App(ctk.CTk):
                                             text_color=GRAY, anchor="w")
         self.lbl_matrix_note.pack(fill="x", padx=14, pady=(0, 6))
 
-        # ---- 自定义模式：功能点逐项勾选面板（仅自定义模式显示）----
-        self.frm_phases = ctk.CTkFrame(m, corner_radius=8, fg_color=CARD,
-                                       border_width=1, border_color=STROKE)
+        # ---- 自定义模式：功能点逐项勾选面板（仅自定义模式显示；可滚动防溢出）----
+        self.frm_phases = ctk.CTkScrollableFrame(
+            m, height=200, corner_radius=8, fg_color=CARD,
+            border_width=1, border_color=STROKE)
         # 顶行：标题 + 快捷操作
         ph_top = ctk.CTkFrame(self.frm_phases, fg_color="transparent")
         ph_top.pack(fill="x", padx=14, pady=(7, 0))
@@ -1444,6 +1455,7 @@ class App(ctk.CTk):
                 cb = ctk.CTkCheckBox(
                     (row1 if gi == 0 else row2), text=tr(label),
                     variable=v, font=self.f_mono_sm,
+                    command=self._phases_refresh_auth,
                     checkbox_width=15, checkbox_height=15,
                     border_width=1, fg_color=ACCENT, hover_color=ACCENT_HOVER)
                 cb.pack(side="left", padx=(0, 9))
@@ -1694,34 +1706,38 @@ class App(ctk.CTk):
     def _build_advanced_dialog(self):
         win = ctk.CTkToplevel(self)
         win.title("高级参数 · CyberCensus")
-        win.geometry("820x650")
+        win.geometry("980x720")
+        win.minsize(880, 560)
         win.configure(fg_color=BG)
         win.withdraw()
         win.protocol("WM_DELETE_WINDOW", win.withdraw)
         self.adv_win = win
 
-        ctk.CTkLabel(win, text=tr("// ADVANCED  ·  高级参数（修改后立即生效）"),
+        ctk.CTkLabel(win, text=tr("// ADVANCED  ·  高级参数（改完点「完成」生效）"),
                      font=self.f_mono_sm, text_color=ACCENT
                      ).pack(anchor="w", padx=20, pady=(14, 0))
 
-        f = ctk.CTkFrame(win, corner_radius=10, fg_color=CARD,
-                         border_width=1, border_color=STROKE)
+        # 可滚动内容区：内容多时滚轮下滑，右侧不再截断
+        f = ctk.CTkScrollableFrame(win, corner_radius=10, fg_color=CARD,
+                                   border_width=1, border_color=STROKE)
         f.pack(fill="both", expand=True, padx=16, pady=10)
-        ctk.CTkLabel(f, text=tr("并发线程")).grid(row=0, column=0, sticky="e", padx=(14, 4), pady=6)
+        f.grid_columnconfigure(1, weight=1)   # 输入列随窗口拉伸，不再挤截开关
+        f.grid_columnconfigure(3, weight=1)
+        ctk.CTkLabel(f, text=tr("同时跑几路")).grid(row=0, column=0, sticky="e", padx=(14, 4), pady=6)
         self.cmb_threads = ctk.CTkComboBox(f, values=["10", "20", "50", "100"],
                                            width=90)
         self.cmb_threads.set("20")
         self.cmb_threads.grid(row=0, column=1, sticky="w")
-        ctk.CTkLabel(f, text=tr("平台翻页")).grid(row=0, column=2, sticky="e", padx=(16, 4))
+        ctk.CTkLabel(f, text=tr("每平台取几页")).grid(row=0, column=2, sticky="e", padx=(16, 4))
         self.cmb_pages = ctk.CTkComboBox(f, values=["1", "2", "3", "5"], width=90)
         self.cmb_pages.set("1")
         self.cmb_pages.grid(row=0, column=3, sticky="w")
         self.var_debug = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("打印平台查询语句（排障）"), variable=self.var_debug,
+        ctk.CTkSwitch(f, text=tr("调试：显示平台查询语句"), variable=self.var_debug,
                       progress_color=ACCENT
                       ).grid(row=0, column=4, sticky="w", padx=16)
 
-        ctk.CTkLabel(f, text=tr("常用端口前N")).grid(row=1, column=0, sticky="e", padx=(14, 4), pady=6)
+        ctk.CTkLabel(f, text=tr("端口扫描范围")).grid(row=1, column=0, sticky="e", padx=(14, 4), pady=6)
         self.cmb_top = ctk.CTkComboBox(
             f, values=["0", "50", "100", "200", "1000", "10000"], width=90)
         self.cmb_top.set("0")
@@ -1731,15 +1747,15 @@ class App(ctk.CTk):
         ctk.CTkEntry(f, textvariable=self.var_ports, width=150,
                      placeholder_text="80,443,8000-8100").grid(row=1, column=3, sticky="w")
         self.var_fullports = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("全端口(慢)"), variable=self.var_fullports,
+        ctk.CTkSwitch(f, text=tr("扫全部65535端口(很慢)"), variable=self.var_fullports,
                       progress_color=ACCENT
                       ).grid(row=1, column=4, sticky="w", padx=16)
         self.var_cscan = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("C段扩展(仅主动)"), variable=self.var_cscan,
+        ctk.CTkSwitch(f, text=tr("扫主IP所在C段(需授权)"), variable=self.var_cscan,
                       progress_color=ACCENT
                       ).grid(row=1, column=5, sticky="w", padx=(8, 14))
         self.var_udp = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(f, text=tr("UDP探测(仅主动)"), variable=self.var_udp,
+        ctk.CTkSwitch(f, text=tr("UDP端口探测(需授权,慢)"), variable=self.var_udp,
                       progress_color=ACCENT
                       ).grid(row=2, column=5, sticky="w", padx=(8, 14))
 
@@ -1751,22 +1767,22 @@ class App(ctk.CTk):
                       ).grid(row=2, column=4, sticky="w")
 
         self.var_sensitive = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(f, text=tr("敏感路径探测(.git/.env等，主动模式必查)"),
+        ctk.CTkSwitch(f, text=tr("敏感文件探测(.git/.env/备份/后台)"),
                       variable=self.var_sensitive, progress_color=ACCENT
                       ).grid(row=3, column=0, columnspan=3, sticky="w", padx=(14, 0), pady=2)
 
         self.var_ext = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(f, text=tr("调用增强引擎(subfinder/httpx/wafw00f/nuclei，本机安装)"),
+        ctk.CTkSwitch(f, text=tr("本机装的外部工具参与(subfinder等)"),
                       variable=self.var_ext, progress_color=ACCENT
                       ).grid(row=3, column=3, columnspan=3, sticky="w", padx=(14, 0), pady=2)
 
-        ctk.CTkLabel(f, text=tr("告警Webhook")).grid(row=4, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("扫完通知机器人")).grid(row=4, column=0, sticky="e",
                                                  padx=(14, 4), pady=6)
         self.var_webhook = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_webhook, placeholder_text=tr("钉钉/企业微信/飞书机器人 URL（可选）")
                      ).grid(row=4, column=1, columnspan=4, sticky="we", padx=(0, 14))
 
-        ctk.CTkLabel(f, text=tr("APP/小程序包")).grid(row=5, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("APP/小程序包(本地)")).grid(row=5, column=0, sticky="e",
                                                  padx=(14, 4), pady=6)
         self.var_packages = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_packages,
@@ -1777,7 +1793,7 @@ class App(ctk.CTk):
         ctk.CTkButton(f, text=tr("目录…"), width=64, command=self._pick_package_dir
                       ).grid(row=5, column=5, sticky="w", padx=(6, 14))
 
-        ctk.CTkLabel(f, text=tr("理解结果JSON")).grid(row=6, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("外部理解结果JSON(可选)")).grid(row=6, column=0, sticky="e",
                                                   padx=(14, 4), pady=6)
         self.var_intel = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_intel,
@@ -1787,35 +1803,35 @@ class App(ctk.CTk):
                       ).grid(row=6, column=5, sticky="w", padx=(6, 14))
 
         self.var_fast = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("极速模式：跳过慢速阶段、缩短超时、提高并发（覆盖会下降）"),
+        ctk.CTkSwitch(f, text=tr("快速模式：跳过慢阶段换速度（覆盖会下降）"),
                       variable=self.var_fast, progress_color=ORANGE
                       ).grid(row=7, column=0, columnspan=6, sticky="w",
                              padx=(14, 0), pady=(8, 4))
 
         self.var_paths = ctk.BooleanVar(value=True)
-        ctk.CTkSwitch(f, text=tr("采集路径线索：robots.txt / sitemap.xml / 前端 JS API（主动 GET）"),
+        ctk.CTkSwitch(f, text=tr("采集 robots/sitemap/前端接口路径"),
                       variable=self.var_paths, progress_color=ACCENT
                       ).grid(row=8, column=0, columnspan=6, sticky="w",
                              padx=(14, 0), pady=(0, 4))
 
         self.var_pkw = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("平台关键词检索：title/body 搜短名（如“某区移动”，仅疑似线索）"),
+        ctk.CTkSwitch(f, text=tr("测绘平台按名称关键词搜(区县短名用)"),
                       variable=self.var_pkw, progress_color=ORANGE
                       ).grid(row=9, column=0, columnspan=6, sticky="w",
                              padx=(14, 0), pady=(0, 6))
 
-        ctk.CTkLabel(f, text=tr("目标 ASN")).grid(row=10, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("目标 ASN(运营商网段)")).grid(row=10, column=0, sticky="e",
                                               padx=(14, 4), pady=4)
         self.var_asn = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_asn,
                      placeholder_text=tr("AS12345（可多个，逗号分隔）；只列宣告网段作线索")
                      ).grid(row=10, column=1, columnspan=3, sticky="we", padx=(0, 6))
         self.var_scan_asn = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("扫描这些网段（授权！上限 4096 IP）"),
+        ctk.CTkSwitch(f, text=tr("扫这些网段(需授权!上限4096 IP)"),
                       variable=self.var_scan_asn, progress_color=RED
                       ).grid(row=10, column=4, columnspan=2, sticky="w", padx=(0, 10))
 
-        ctk.CTkLabel(f, text=tr("持续监控")).grid(row=11, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("持续监控(分钟)")).grid(row=11, column=0, sticky="e",
                                               padx=(14, 4), pady=(4, 10))
         self.var_watch = ctk.StringVar(value="0")
         ctk.CTkEntry(f, textvariable=self.var_watch, width=80,
@@ -1824,7 +1840,7 @@ class App(ctk.CTk):
                      font=self.f_mono_sm, text_color=GRAY
                      ).grid(row=11, column=2, columnspan=4, sticky="w", padx=(0, 10))
 
-        ctk.CTkLabel(f, text=tr("资产范围文件")).grid(row=12, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("资产范围文件(客户清单)")).grid(row=12, column=0, sticky="e",
                                                   padx=(14, 4), pady=6)
         self.var_scope_file = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_scope_file,
@@ -1834,7 +1850,7 @@ class App(ctk.CTk):
                       ).grid(row=12, column=5, sticky="w", padx=(6, 14))
 
         self.var_only_scope = ctk.BooleanVar(value=False)
-        ctk.CTkSwitch(f, text=tr("只看范围内/相似资产（过滤无关项）"),
+        ctk.CTkSwitch(f, text=tr("只看范围内/相似资产(过滤无关)"),
                       variable=self.var_only_scope, progress_color=ACCENT
                       ).grid(row=13, column=0, columnspan=3, sticky="w",
                              padx=(14, 0), pady=(0, 6))
@@ -1845,7 +1861,7 @@ class App(ctk.CTk):
                      ).grid(row=13, column=3, columnspan=3, sticky="w",
                             padx=(14, 0), pady=(0, 6))
 
-        ctk.CTkLabel(f, text=tr("报告保留")).grid(row=14, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("报告保留(轮数)")).grid(row=14, column=0, sticky="e",
                                               padx=(14, 4), pady=(0, 6))
         self.var_keep = ctk.StringVar(value="0")
         ctk.CTkEntry(f, textvariable=self.var_keep, width=80,
@@ -1854,7 +1870,7 @@ class App(ctk.CTk):
                      font=self.f_mono_sm, text_color=GRAY
                      ).grid(row=14, column=2, columnspan=4, sticky="w", padx=(0, 10))
 
-        ctk.CTkLabel(f, text=tr("端口字典")).grid(row=15, column=0, sticky="e",
+        ctk.CTkLabel(f, text=tr("端口字典(自定义列表)")).grid(row=15, column=0, sticky="e",
                                               padx=(14, 4), pady=(0, 6))
         self.var_ports_file = ctk.StringVar(value="")
         ctk.CTkEntry(f, textvariable=self.var_ports_file,
@@ -1924,7 +1940,12 @@ class App(ctk.CTk):
                 self.frm_phases.pack_forget()
         except Exception:
             pass
-        if name == "主动":
+        # 授权开关：主动模式必显；自定义勾了主动类能力（端口/复核/探测/敏感路径）也必显
+        need_auth = name == "主动" or (
+            name == "自定义" and bool(
+                {"active3", "verify", "probe3", "sensitive"} &
+                set(self._selected_phases())))
+        if need_auth:
             self.sw_auth.pack(side="right", padx=(0, 6))
         else:
             self.sw_auth.pack_forget()
@@ -1935,9 +1956,25 @@ class App(ctk.CTk):
             pass
 
     # ---- 自定义模式：功能点勾选快捷操作 ----
+    def _phases_refresh_auth(self):
+        """自定义勾选变化 → 授权开关同步显示/隐藏 + 提示行刷新。"""
+        need = bool({"active3", "verify", "probe3", "sensitive"} &
+                    set(self._selected_phases()))
+        if self._mode == "自定义":
+            if need:
+                self.sw_auth.pack(side="right", padx=(0, 6))
+            else:
+                self.sw_auth.pack_forget()
+            try:
+                self._update_adv_hint("自定义")
+            except Exception:
+                pass
+
     def _phases_setall(self, val):
         for v in self.var_phases.values():
             v.set(val)
+        if self._mode == "自定义":
+            self._phases_refresh_auth()
 
     def _phases_all(self):
         self._phases_setall(True)
@@ -3191,8 +3228,9 @@ class App(ctk.CTk):
     def _pick_scope_list(self):
         """筛选器模式：选择待分类的资产清单文件（每行一个 URL/域名/IP）。"""
         p = filedialog.askopenfilename(
-            title=tr("选择待分类的资产清单（每行一个 URL/域名/IP）"),
-            filetypes=[("文本文件", "*.txt *.csv *.list"), ("所有文件", "*.*")])
+            title=tr("选择待分类的资产清单（每行一个 URL/域名/IP，支持 txt/csv/xlsx 导出文本）"),
+            filetypes=[("文本/清单文件", "*.txt *.csv *.list *.log *.md *.json"),
+                       ("所有文件", "*.*")])
         return p or ""
 
     def _run_scope_check_gui(self):

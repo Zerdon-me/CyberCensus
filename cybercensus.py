@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.24.0"
+__version__ = "0.24.1"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3753,13 +3753,57 @@ def classify_scope(host, ip, scope):
     return "无关"
 
 
+def _extract_asset_token(line):
+    """从一行里提取资产 token（URL/域名/IP:端口/CIDR），供清单文件容错解析。
+
+    兼容：CSV 行（取第一个像资产的字段）、带协议头 URL、host:port、纯域名/IP。
+    返回 token 或 ""（本行没有资产）。
+    """
+    import urllib.parse as _up
+    # 先按 CSV 常见分隔符切成字段，逐个找最像资产的
+    for field in re.split(r"[,;\t]+", line.strip()):
+        f = field.strip().strip("\"'")
+        if not f:
+            continue
+        if "://" in f:                       # 完整 URL：保留原样（分类时再取主机）
+            try:
+                if _up.urlparse(f).hostname:
+                    return f
+            except Exception:
+                pass
+        # CIDR（先于 URL 切分检查，避免 /24 被截掉）
+        if re.match(r"^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$", f):
+            return f
+        # host:port / host / IP
+        cand = f.split("/")[0].strip()
+        if not cand:
+            continue
+        try:
+            ipaddress.ip_address(cand.rsplit(":", 1)[0] if ":" in cand else cand)
+            return cand                       # IP / IP:端口 / CIDR 前段
+        except ValueError:
+            pass
+        if re.match(r"^[A-Za-z0-9_\-]+(\.[A-Za-z0-9_\-]+)+$", cand):
+            return cand                       # 域名
+    return ""
+
+
 def load_scope_file(path):
-    """读范围文件：每行一个 URL / 域名 / IP，# 开头忽略。"""
+    """读范围文件：每行一个 URL / 域名 / IP，# 开头忽略。
+
+    容错：CSV（取第一个像资产的字段）、host:port、带协议头 URL、表头行自动跳过。
+    """
     items = []
     with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
         for line in f:
             line = line.strip()
-            if line and not line.startswith("#"):
+            if not line or line.startswith("#"):
+                continue
+            tok = _extract_asset_token(line)
+            if tok:
+                items.append(tok)
+            elif not re.search(r"[,;\t]", line):
+                # 整行不像资产也不是 CSV——保留原文，让上层按 URL/域名尝试
                 items.append(line)
     return items
 

@@ -303,15 +303,18 @@ const MODES = [
 ];
 // 自定义模式：全部功能点（勾=跑，不勾=跳过）；与引擎 PHASE_LABELS 一一对应
 const PHASES = [
-  ["bootstrap","名称自举"],["keyword","关键词检索"],["passive","被动收集"],
-  ["pivots","归属扩展"],["related","关联扩展"],["ip_neighbors","同IP邻居"],
-  ["risk_hints","风险情报"],["weixin","公众号挖掘"],["apps","APP发现"],
-  ["providers","测绘平台"],["wayback","历史路径"],["asn","ASN扩展"],
+  ["bootstrap","输入名称→找官网域名"],["keyword","搜索引擎找内容线索"],
+  ["passive","子域名挖掘（被动，不碰目标）"],["pivots","统计ID/令牌反查资产"],
+  ["related","证书组织名反查资产"],["ip_neighbors","同IP旁站反查"],
+  ["risk_hints","搜索引擎找后台/泄露"],["weixin","公众号文章挖域名"],
+  ["apps","应用商店找APP"],["providers","测绘平台查资产(FOFA/鹰图等)"],
+  ["wayback","历史URL归档(Wayback)"],["asn","ASN网段资产"],
 ];
 const PHASES_TEST = [
-  ["ext","外部引擎"],["active3","端口扫描"],["verify","疑似复核"],
-  ["probe3","轻量探测"],["sensitive","敏感路径"],["paths","路径线索"],
-  ["packages","包分析"],["js","JS挖掘"],
+  ["ext","外部工具联动(subfinder子域名等)"],["active3","端口扫描"],
+  ["verify","疑似资产存活复核"],["probe3","HTTP存活探测"],
+  ["sensitive","敏感文件探测(.git/.env/备份)"],["paths","robots/sitemap路径采集"],
+  ["packages","APP包提域名(本地文件)"],["js","JS文件挖接口/密钥"],
 ];
 document.getElementById("modes").innerHTML = MODES.map(m =>
   `<div class="mode${m[0]==="standard"?" on":""}" data-m="${m[0]}"><b>${m[1]}</b><span>${m[2]}</span></div>`).join("");
@@ -331,7 +334,7 @@ document.getElementById("authline").style.display = "none";
   if (!line) return;
   const div = document.createElement("div");
   div.id = "phaseline"; div.style.display = "none";
-  div.style.cssText += ";margin:8px 0;padding:10px 12px;border:1px solid var(--stroke);border-radius:8px;";
+  div.style.cssText += ";margin:8px 0;padding:10px 12px;border:1px solid var(--stroke);border-radius:8px;max-height:260px;overflow-y:auto;";
   div.innerHTML =
     `<div style="font-size:12px;opacity:.75;margin-bottom:6px">// 自定义功能点（勾=跑，不勾=跳过）
        <a id="ph_all" style="margin-left:10px;cursor:pointer;text-decoration:underline">全选</a>
@@ -349,10 +352,17 @@ document.getElementById("authline").style.display = "none";
   mk(PHASES, div.querySelector("#phasedisc"));
   mk(PHASES_TEST, div.querySelector("#phasetest"));
   const boxes = () => [...div.querySelectorAll("input[data-ph]")];
-  div.querySelector("#ph_all").onclick = () => boxes().forEach(b => b.checked = true);
-  div.querySelector("#ph_none").onclick = () => boxes().forEach(b => b.checked = false);
-  div.querySelector("#ph_test").onclick = () => boxes().forEach(
-    b => b.checked = PHASES.some(p => p[0] === b.dataset.ph) ? false : true);
+  const refreshAuth = () => {
+    document.getElementById("authline").style.display =
+      (mode === "active" || mode === "targeted" ||
+       (mode === "custom" && div.querySelector("#phasetest input:checked"))) ? "block" : "none";
+  };
+  div.querySelector("#ph_all").onclick = () => { boxes().forEach(b => b.checked = true); refreshAuth(); };
+  div.querySelector("#ph_none").onclick = () => { boxes().forEach(b => b.checked = false); refreshAuth(); };
+  div.querySelector("#ph_test").onclick = () => {
+    boxes().forEach(b => b.checked = !PHASES.some(p => p[0] === b.dataset.ph));
+    refreshAuth();
+  };
   boxes().forEach(b => b.onchange = () => {
     document.getElementById("authline").style.display =
       (mode === "active" || mode === "targeted" ||
