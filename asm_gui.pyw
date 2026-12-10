@@ -3158,8 +3158,11 @@ class App(ctk.CTk):
                 pass
 
         def check():
-            rel = cybercensus.fetch_latest_release()
-            win.after(0, lambda: on_check(rel))
+            try:
+                rel = cybercensus.fetch_latest_release()
+                win.after(0, lambda: on_check(rel))
+            except Exception:
+                pass   # 窗口已关闭时网络才返回——静默收场，不弹异常
 
         threading.Thread(target=check, daemon=True).start()
 
