@@ -240,7 +240,7 @@ I18N = {
         "// ADVANCED  ·  高级参数（修改后立即生效）":
             "// ADVANCED  ·  changes apply immediately",
         "高级参数 · CyberCensus": "Advanced · CyberCensus",
-        "同时跑几路": "Concurrency", "每平台取几页": "Pages / source",
+        "并发线程": "Threads", "每平台取几页": "Pages / source",
         "调试：显示平台查询语句": "Debug: show queries",
         "端口扫描范围": "Port range", "自定义端口": "Custom ports",
         "扫全部65535端口(很慢)": "All 65535 ports (slow)", "扫主IP所在C段(需授权)": "Scan /24 (auth req)",
@@ -296,6 +296,17 @@ I18N = {
         "点击「检查更新」查看本地版本与官方最新版本。\n":
             "Click \"Check\" to compare local versions with official latest.\n",
         "检查更新": "Check", "一键更新": "Update All", "更新模板": "Update Templates",
+        "⚡ 一键更新并重启": "⚡ One-click Update",
+        "⬇ 仅下载完整包": "⬇ Download Bundle Only",
+        "✓ SHA256 校验通过": "✓ SHA256 verified",
+        "⚠ 未取得校验和（跳过校验）": "⚠ No checksum available (skipped)",
+        "已下载，正在校验 SHA256…": "Downloaded, verifying SHA256…",
+        "校验失败：文件哈希与官方 SHA256SUMS 不符，已删除，请重试。":
+            "Checksum mismatch — file deleted, please retry.",
+        "正在准备安装…": "Preparing install…",
+        "✓ 准备完成，正在重启到 v%s…（窗口即将关闭）":
+            "✓ Ready, restarting to v%s… (window will close)",
+        "安装准备失败：%s": "Install prep failed: %s",
         # —— 条款 / 关于 ——
         "使用条款确认 · CyberCensus": "Terms Confirmation · CyberCensus",
         "// 使用前请确认": "// BEFORE YOU USE",
@@ -1205,6 +1216,7 @@ class App(ctk.CTk):
         win.title("增强引擎 · 检查 / 更新")
         win.geometry("780x580")
         win.configure(fg_color=BG)
+        self._toplevel_icon(win)
         win.transient(self)
         win.after(300, lambda: win.grab_set())
         ctk.CTkLabel(win, text=tr("// ENGINE UPDATE  ·  官方 Release 自动升级"),
@@ -1709,6 +1721,7 @@ class App(ctk.CTk):
         win.geometry("980x720")
         win.minsize(880, 560)
         win.configure(fg_color=BG)
+        self._toplevel_icon(win)
         win.withdraw()
         win.protocol("WM_DELETE_WINDOW", win.withdraw)
         self.adv_win = win
@@ -1723,7 +1736,7 @@ class App(ctk.CTk):
         f.pack(fill="both", expand=True, padx=16, pady=10)
         f.grid_columnconfigure(1, weight=1)   # 输入列随窗口拉伸，不再挤截开关
         f.grid_columnconfigure(3, weight=1)
-        ctk.CTkLabel(f, text=tr("同时跑几路")).grid(row=0, column=0, sticky="e", padx=(14, 4), pady=6)
+        ctk.CTkLabel(f, text=tr("并发线程")).grid(row=0, column=0, sticky="e", padx=(14, 4), pady=6)
         self.cmb_threads = ctk.CTkComboBox(f, values=["10", "20", "50", "100"],
                                            width=90)
         self.cmb_threads.set("20")
@@ -2657,6 +2670,7 @@ class App(ctk.CTk):
         win.title("资产详情 / 人工复核")
         win.geometry("820x640")
         win.configure(fg_color=BG)
+        self._toplevel_icon(win)
         win.transient(self)
         win.after(250, lambda: win.grab_set())
         txt = ctk.CTkTextbox(win, fg_color=TREE_BG, text_color=TEXT,
@@ -2863,6 +2877,7 @@ class App(ctk.CTk):
         win.title(tr("使用条款确认 · CyberCensus"))
         win.geometry("640x520")
         win.configure(fg_color=BG)
+        self._toplevel_icon(win)
         win.transient(self)
         win.protocol("WM_DELETE_WINDOW", self.destroy)
         win.after(300, lambda: win.grab_set())
@@ -2929,12 +2944,23 @@ class App(ctk.CTk):
 
     # ---- 关于 ----
     # ---- 检查更新（GitHub 主源，GitCode 镜像兜底；发现新版可一键下载） ----
+    def _toplevel_icon(self, win):
+        """Toplevel 窗口统一设置新 Logo（CTk 子窗口不会继承 iconbitmap）。"""
+        try:
+            ico = os.path.join(BASE_DIR, "docs", "logo.ico")
+            if os.path.exists(ico):
+                win.after(10, lambda: win.iconbitmap(ico))
+        except Exception:
+            pass
+
     def _open_update_check(self):
         win = ctk.CTkToplevel(self)
         win.title(tr("检查更新 · CyberCensus"))
-        win.geometry("640x520")
+        win.geometry("660x560")
         win.configure(fg_color=BG)
+        self._toplevel_icon(win)
         win.transient(self)
+        self._toplevel_icon(win)
         win.after(250, lambda: win.grab_set())
 
         head = ctk.CTkFrame(win, fg_color="transparent")
@@ -2975,8 +3001,8 @@ class App(ctk.CTk):
         def open_page(url):
             webbrowser.open(url)
 
-        def download(pkg, url, dest):
-            """下载发行包：失败自动切换下一个镜像（GitHub → GitCode）。"""
+        def download(url, dest, sums_urls, install, new_ver):
+            """下载发行包（镜像自动切换）→ SHA256 校验 → 可选自动安装重启。"""
             tmp = dest + ".part"
             for i, u in enumerate(url):
                 try:
@@ -2992,34 +3018,85 @@ class App(ctk.CTk):
                             f.write(chunk)
                             got += len(chunk)
                             if total:
-                                pct = min(1.0, got / total)
-                                bar.set(pct)
+                                bar.set(min(1.0, got / total))
                                 out(tr("下载中 %.1f MB / %.1f MB")
                                     % (got / 1048576.0, total / 1048576.0))
                             else:
                                 out(tr("已下载 %.1f MB") % (got / 1048576.0))
                     os.replace(tmp, dest)
-                    out(tr("已保存：%s") % dest)
-                    btn_folder.configure(state="normal")
-                    self._last_update_file = dest
-                    return True
+                    break
                 except Exception as e:
                     out(tr("镜像 %d 失败（%s），切换下一个…")
                         % (i + 1, str(e)[:60]))
+            else:
+                try:
+                    os.path.exists(tmp) and os.remove(tmp)
+                except Exception:
+                    pass
+                out(tr("下载失败：所有镜像均不可达，请前往发行页手动下载。"))
+                win.after(0, lambda: btn_auto.configure(state="normal"))
+                return
+            # SHA256 校验（SHA256SUMS.txt 任一镜像可达即验）
+            out(tr("已下载，正在校验 SHA256…"))
+            sums_ok = None
+            for su in (sums_urls or []):
+                try:
+                    req = urllib.request.Request(su, headers={"User-Agent": "CyberCensus"})
+                    with urllib.request.urlopen(req, timeout=30) as r:
+                        sums_ok = cybercensus.verify_sha256_sums(
+                            dest, r.read().decode("utf-8", "replace"))
+                    if sums_ok is not None:
+                        break
+                except Exception:
+                    continue
+            if sums_ok is False:
+                try:
+                    os.remove(dest)
+                except Exception:
+                    pass
+                out(tr("校验失败：文件哈希与官方 SHA256SUMS 不符，已删除，请重试。"))
+                win.after(0, lambda: btn_auto.configure(state="normal"))
+                return
+            msg = tr("✓ SHA256 校验通过") if sums_ok is True else \
+                tr("⚠ 未取得校验和（跳过校验）")
+            btn_folder.configure(state="normal")
+            self._last_update_file = dest
+            if not install:
+                out(msg + "  " + tr("已保存：%s") % dest)
+                win.after(0, lambda: btn_auto.configure(state="normal"))
+                return
+            # 一键更新：生成 update.bat（等旧进程退出→整目录替换→重启新版）
+            out(msg + "  " + tr("正在准备安装…"))
+            exe_now = (sys.executable if getattr(sys, "frozen", False)
+                       else os.path.join(BASE_DIR, "CyberCensus.exe"))
+            ok, rmsg = cybercensus.apply_windows_update(dest, exe_now)
+            if not ok:
+                out(tr("安装准备失败：%s") % rmsg)
+                win.after(0, lambda: btn_auto.configure(state="normal"))
+                return
+            out(tr("✓ 准备完成，正在重启到 v%s…（窗口即将关闭）") % new_ver)
             try:
-                os.path.exists(tmp) and os.remove(tmp)
+                subprocess.Popen(["cmd", "/c", rmsg],
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except Exception:
-                pass
-            out(tr("下载失败：所有镜像均不可达，请前往发行页手动下载。"))
-            return False
+                subprocess.Popen(["cmd", "/c", rmsg])
+            win.after(600, self.destroy)   # 给日志一拍刷新时间
+            self.after(1200, self.destroy)
 
-        btn_page = ctk.CTkButton(row, text=tr("🌐 前往发行页"), width=120,
+        btn_auto = ctk.CTkButton(row, text=tr("⚡ 一键更新并重启"), width=170,
+                                 height=34, state="disabled",
+                                 fg_color=GREEN, hover_color="#3aa26f",
+                                 text_color=ON_ACCENT,
+                                 font=ctk.CTkFont(size=13, weight="bold"),
+                                 command=lambda: None)
+        btn_auto.pack(side="left")
+        btn_page = ctk.CTkButton(row, text=tr("🌐 前往发行页"), width=110,
                                  state="disabled",
                                  command=lambda: open_page(
                                      getattr(self, "_update_page", "")
                                      or "https://github.com/Zerdon-me/CyberCensus/releases"))
-        btn_page.pack(side="left")
-        btn_dl = ctk.CTkButton(row, text=tr("⬇ 下载 Win64 完整包"), width=150,
+        btn_page.pack(side="left", padx=(8, 0))
+        btn_dl = ctk.CTkButton(row, text=tr("⬇ 仅下载完整包"), width=130,
                                state="disabled", command=lambda: None)
         btn_dl.pack(side="left", padx=8)
         btn_folder = ctk.CTkButton(row, text=tr("📁 打开所在文件夹"), width=140,
@@ -3055,15 +3132,21 @@ class App(ctk.CTk):
                     if not mirrors:
                         mirrors = cybercensus.package_mirrors(pkgs, "linux")
                     if mirrors:
-                        def go():
-                            name = (mirrors[0].split("?")[0].rsplit("/", 1)[-1]
-                                    or "CyberCensus-release.zip")
-                            dest = os.path.join(self._update_dir(), name)
+                        sums = cybercensus.package_mirrors(pkgs, "SHA256SUMS.txt") or \
+                            cybercensus.package_mirrors(pkgs, "SHA256SUMS-win64.txt")
+                        name = (mirrors[0].split("?")[0].rsplit("/", 1)[-1]
+                                or "CyberCensus-release.zip")
+                        dest = os.path.join(self._update_dir(), name)
+                        def go(install):
+                            btn_auto.configure(state="disabled")
                             btn_dl.configure(state="disabled")
-                            threading.Thread(target=download,
-                                             args=(name, mirrors, dest),
-                                             daemon=True).start()
-                        btn_dl.configure(state="normal", command=go)
+                            threading.Thread(
+                                target=download,
+                                args=(mirrors, dest, sums, install, rel["version"]),
+                                daemon=True).start()
+                        btn_dl.configure(state="normal", command=lambda: go(False))
+                        btn_auto.configure(state="normal",
+                                           command=lambda: go(True))
                     else:
                         lbl_state.configure(
                             text=tr("发现新版本 v%s（请前往发行页下载）")
@@ -3107,7 +3190,9 @@ class App(ctk.CTk):
         win.title("关于 CyberCensus")
         win.geometry("560x460")
         win.configure(fg_color=BG)
+        self._toplevel_icon(win)
         win.transient(self)
+        self._toplevel_icon(win)
         win.after(250, lambda: win.grab_set())
         ctk.CTkLabel(win, text="CyberCensus", font=self.f_brand,
                      text_color=TEXT).pack(anchor="w", padx=24, pady=(20, 0))

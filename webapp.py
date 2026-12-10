@@ -357,6 +357,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"assets": rows})
         if path == "/api/update":
             rel = cc.fetch_latest_release(timeout=12)
+            globals()["_REL_CACHE"] = rel or {}
             cur = cc.__version__
             latest = (rel or {}).get("version", "")
             has_new = bool(latest and cc.compare_versions(latest, cur) > 0)
@@ -418,7 +419,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "CyberCensus-linux-x86_64.update.tar.gz")
             JOB.log("开始下载新版包: %s" % url, "#")
 
-            def dl():
+            def dl(install):
                 try:
                     req = urllib.request.Request(url, headers={"User-Agent": "cc"})
                     with urllib.request.urlopen(req, timeout=60) as r:
@@ -438,12 +439,34 @@ class Handler(BaseHTTPRequestHandler):
                     if os.path.exists(dest):
                         os.remove(dest)
                     os.rename(dest + ".part", dest)
-                    JOB.log("新版包已下载: %s（解压替换当前目录后 ./start.sh 重启）"
-                            % dest, "+")
+                    JOB.log("新版包已下载: %s" % dest, "+")
+                    if not install:
+                        return
+                    # 一键全自动：SHA 校验（尽力）→ 原地解压覆盖 → 日志提示重启
+                    sums = cc.package_mirrors(_REL_CACHE or {},
+                                              "SHA256SUMS-linux.txt")
+                    if sums:
+                        try:
+                            with urllib.request.urlopen(sums[0], timeout=30) as r:
+                                oksum = cc.verify_sha256_sums(
+                                    dest, r.read().decode("utf-8", "replace"))
+                            JOB.log("SHA256 校验: %s"
+                                    % ("通过" if oksum else "不符已删除"), "+")
+                            if oksum is False:
+                                os.remove(dest)
+                                return
+                        except Exception:
+                            JOB.log("校验和获取失败（跳过校验）", "!")
+                    JOB.log("正在解压安装到当前目录…", "#")
+                    ok, msg = cc.apply_linux_update(dest, os.getcwd())
+                    JOB.log(("[+] " if ok else "[!] ") + msg, "+" if ok else "!")
+                    if ok:
+                        JOB.log("安装完成：./start.sh 重启后即为新版", "+")
                 except Exception as e:
-                    JOB.log("新版包下载失败: %s" % str(e)[:150], "!")
+                    JOB.log("更新失败: %s" % str(e)[:150], "!")
 
-            threading.Thread(target=dl, daemon=True).start()
+            install = bool(payload.get("install"))
+            threading.Thread(target=dl, args=(install,), daemon=True).start()
             return self._json(200, {"ok": True,
                                     "msg": "后台下载中，日志可见进度"})
         return self._json(404, {"error": "not found"})
@@ -470,6 +493,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # 共享核心（parse_targets/build_args 均在 cybercensus 中，GUI 与 Web 同源）
+
+_REL_CACHE = {}
 
 TOKEN = ""
 HOST = "127.0.0.1"

@@ -482,7 +482,7 @@ document.getElementById("btn_check_update").onclick = async () => {
     mir.innerHTML = (u.mirrors || []).length
       ? "Linux 包下载镜像：" + u.mirrors.map((m2, i) =>
           `<a href="${esc(m2)}" target="_blank" style="color:var(--acc);font-family:var(--mono);font-size:12px;margin-right:14px">镜像${i + 1}</a>`).join("") +
-        ` <button class="btn" style="padding:5px 12px;font-size:12px" onclick="dlToServer(this)">⬇ 下载到服务器</button>`
+        ` <button class="btn" style="padding:5px 12px;font-size:12px" onclick="dlToServer(this,true)">⚡ 一键更新</button> <button onclick="dlToServer(this,false)" style="margin-left:8px">⬇ 仅下载</button>`
         + (u.page ? `<br><a href="${esc(u.page)}" target="_blank" style="color:var(--acc2);font-size:11px;font-family:var(--mono)">发布页 ↗</a>` : "")
       : "发行包请到发布页手动下载";
     window._updMirrors = u.mirrors || [];
@@ -495,12 +495,14 @@ document.getElementById("btn_check_update").onclick = async () => {
     st.textContent = "检查失败：双通道均不可达";
   }
 };
-function dlToServer(btn) {
+function dlToServer(btn, install) {
   const url = (window._updMirrors || [])[0];
   if (!url) return;
   btn.disabled = true;
-  api("/api/update-download", {url: url}).then(r2 => {
-    btn.textContent = r2.ok ? "⬇ 后台下载中（看日志）" : "下载失败";
+  api("/api/update-download", {url: url, install: !!install}).then(r2 => {
+    btn.textContent = r2.ok
+      ? (install ? "⚡ 更新中（下载→校验→安装，看日志）" : "⬇ 后台下载中")
+      : "失败";
   });
 }
 document.getElementById("pause").onclick = () => api("/api/pause", {});

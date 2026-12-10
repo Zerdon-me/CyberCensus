@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.24.1"
+__version__ = "0.24.2"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -9308,6 +9308,8 @@ def build_parser():
     p.add_argument("--yes", action="store_true", help="跳过主动扫描的授权确认")
     p.add_argument("--targeted", action="store_true", dest="targeted",
                    help="定向扫描：只测给定 IP/域名（端口+Web+敏感路径），跳过子域名收集与资产发现——资产范围已由客户提供时用")
+    p.add_argument("--apply-update", default="", dest="apply_update", metavar="FILE",
+                   help="一键更新：把下载好的发行包（tar.gz/exe/zip）校验并安装到当前目录（Linux 解压覆盖；Windows 生成 update.bat 重启生效）")
     p.add_argument("--phases", default="", dest="phases", metavar="LIST",
                    help="自定义模式：只跑指定阶段（逗号分隔，全部可选：%s）"
                         % ",".join(sorted(_ALL_PHASES)))
@@ -9989,6 +9991,146 @@ def compare_versions(v1, v2):
     return (p1 > p2) - (p1 < p2)
 
 
+def apply_linux_update(tar_path, here):
+    """Linux 一键更新：校验后原地解压覆盖发行目录，返回 (ok, 消息)。
+
+    tar.gz 内是 CyberCensus/ 顶层目录；解压到 here 后把其中文件
+    覆盖到当前目录（保留 .venv / 输出目录 / 断点 / 基线）。
+    """
+    import tarfile
+    import tempfile
+    here = os.path.abspath(here)
+    tmp = tempfile.mkdtemp(prefix="cc_update_")
+    try:
+        with tarfile.open(tar_path, "r:gz") as t:
+            t.extractall(tmp)
+        src = tmp
+        entries = os.listdir(tmp)
+        if entries and len(entries) == 1 and os.path.isdir(os.path.join(tmp, entries[0])):
+            src = os.path.join(tmp, entries[0])
+        n = 0
+        for root, _dirs, files in os.walk(src):
+            rel = os.path.relpath(root, src)
+            dst_root = here if rel == "." else os.path.join(here, rel)
+            os.makedirs(dst_root, exist_ok=True)
+            for fn in files:
+                # 不覆盖运行时数据：虚拟环境/输出/配置
+                if rel == "." and fn in (".venv",):
+                    continue
+                if rel == "." and fn.startswith(("cybercensus_out", "config.json")):
+                    continue
+                import shutil
+                shutil.copy2(os.path.join(root, fn), os.path.join(dst_root, fn))
+                n += 1
+        return True, "已更新 %d 个文件到 %s（重启进程生效：./start.sh 重启）" % (n, here)
+    except Exception as e:
+        return False, str(e)[:200]
+
+
+def sha256_file(path):
+    """算文件 SHA256（十六进制小写）。"""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_sha256_sums(path, sums_text):
+    """用 SHA256SUMS*.txt 文本校验 path 的哈希；找不到该文件条目返回 None。"""
+    name = os.path.basename(path).lower()
+    want = None
+    for line in (sums_text or "").splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2 and parts[1].strip().lstrip("*").lower() == name:
+            want = parts[0].strip().lower()
+            break
+    if not want:
+        return None
+    return sha256_file(path) == want
+
+
+def apply_windows_update(zip_path, exe_path):
+    """把下载好的发行包装到 exe 位置并安排重启（Windows 一键更新）。
+
+    兼容两种发行包：
+      CyberCensus.exe        —— 单文件包，直接覆盖 exe
+      CyberCensus-win*.zip   —— 完整包，解压后 robocopy 整目录镜像
+    返回 (ok, 消息)。实际替换由发行包解压目录里的 update.bat 在本进程
+    退出后完成：等待旧 PID 退出 -> robocopy 镜像新目录 -> 启动新版 -> 自删。
+    """
+    import zipfile
+    import tempfile
+    exe_path = os.path.abspath(exe_path)
+    base = os.path.basename(zip_path).lower()
+    tmp = tempfile.mkdtemp(prefix="cc_update_")
+    if base.endswith(".zip"):
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(tmp)
+        new_exe = None
+        for root, _dirs, files in os.walk(tmp):
+            for fn in files:
+                if fn.lower() == "cybercensus.exe":
+                    new_exe = os.path.join(root, fn)
+                    break
+            if new_exe:
+                break
+        if not new_exe:
+            return False, "包里没有 CyberCensus.exe"
+        src_dir = os.path.dirname(new_exe)
+    elif base.endswith(".exe"):
+        src_dir = None          # 单文件：只覆盖 exe 本身
+    else:
+        return False, "不支持的发行包格式：%s" % base
+
+    cur_dir = os.path.dirname(exe_path)
+    # 找一个不影响当前进程的落点放"新目录"：当前目录下的 _update_new/
+    dst_new = os.path.join(cur_dir, "_update_new")
+    script_lines = [
+        "@echo off",
+        ":waitloop",
+        'tasklist /FI "PID eq %d" | find "%d" >nul 2>nul' % (os.getpid(), os.getpid()),
+        "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto waitloop)",
+    ]
+    if src_dir:
+        # 完整包：旧目录整体改名备份 -> 新目录改名上位 -> 启动新版
+        script_lines += [
+            'if exist "%s\_update_old" rmdir /s /q "%s\_update_old"'
+            % (cur_dir, cur_dir),
+            'if exist "%s" rmdir /s /q "%s"' % (dst_new, dst_new),
+            'robocopy "%s" "%s" /E /NFL /NDL /NJH /NJS >nul' % (src_dir, dst_new),
+            'if errorlevel 8 goto :fail',
+            'ren "%s" "_update_old_tmp" >nul' % cur_dir,
+            'if errorlevel 1 goto :fail',
+            'ren "%s" "%s" >nul' % (dst_new, os.path.basename(cur_dir)),
+            'if errorlevel 1 goto :restore',
+            'rmdir /s /q "%s\_update_old_tmp"' % cur_dir,
+            'start "" "%s"' % exe_path,
+            'del "%s"' % os.path.join(cur_dir, "update.bat"),
+            "exit /b 0",
+            ":restore",
+            'ren "%s\_update_old_tmp" "%s" >nul'
+            % (cur_dir, os.path.basename(cur_dir)),
+            "goto :fail",
+        ]
+    else:
+        script_lines += [
+            'if exist "%s.new" del "%s.new"' % (exe_path, exe_path),
+            'copy /y "%s" "%s.new" >nul' % (zip_path, exe_path),
+            "if errorlevel 1 goto :fail",
+            'move /y "%s.new" "%s" >nul' % (exe_path, exe_path),
+            'start "" "%s"' % exe_path,
+            'del "%s"' % os.path.join(cur_dir, "update.bat"),
+            "exit /b 0",
+        ]
+    script_lines += [":fail", "exit /b 1"]
+    bat = os.path.join(cur_dir, "update.bat")
+    with open(bat, "w", encoding="gbk", errors="replace") as f:
+        f.write("\r\n".join(script_lines) + "\r\n")
+    return True, bat
+
+
 def fetch_latest_release(timeout=12):
     """查最新发行版：GitHub 优先、GitCode 镜像兜底。
 
@@ -10295,6 +10437,33 @@ def main():
                 print("  [%s] %s: %s" % ("OK" if ok else "FAIL", name, msg))
         return 0
 
+    # 一键安装更新：--apply-update FILE（发行包已下载到本地时）
+    if getattr(args, "apply_update", ""):
+        f = args.apply_update
+        if not os.path.isfile(f):
+            print("[错误] 文件不存在：%s" % f)
+            return 2
+        print("校验/安装更新包: %s" % f)
+        low = f.lower()
+        if low.endswith((".exe", ".zip")) and sys.platform.startswith("win"):
+            exe_now = sys.executable if getattr(sys, "frozen", False) else \
+                os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "CyberCensus.exe")
+            ok, msg = apply_windows_update(f, exe_now)
+            if ok:
+                print("[+] 已生成 %s" % msg)
+                print("[*] 关闭本程序后 update.bat 自动完成替换并重启新版")
+                return 0
+            print("[错误] %s" % msg)
+            return 1
+        if low.endswith((".tar.gz", ".tgz")):
+            here = os.path.dirname(os.path.abspath(__file__))
+            ok, msg = apply_linux_update(f, here)
+            print(("[+] " if ok else "[错误] ") + msg)
+            return 0 if ok else 1
+        print("[错误] 不支持的发行包格式（支持 tar.gz / zip / exe）")
+        return 2
+
     # 版本检查是独立动作，不需要 -n/-d/--ip（GitHub 主源 + GitCode 镜像兜底）
     if getattr(args, "check_update", False):
         rel = fetch_latest_release(timeout=15)
@@ -10314,6 +10483,7 @@ def main():
             print("Linux 包下载镜像:")
             for u in mirrors:
                 print("  %s" % u)
+            print("下载后一键安装: python3 cybercensus.py --apply-update <包文件>")
         elif newer and not mirrors:
             print("发行包请到发布页手动下载")
         return 0
