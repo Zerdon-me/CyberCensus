@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.24.2"
+__version__ = "0.24.3"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -971,6 +971,38 @@ MAIL_INFRA_ROOTS = frozenset((
     "yandex.ru", "mail.ru", "cloudflare.com", "mimecast.com",
     "pphosted.com", "proofpoint.com", "barracudanetworks.com",
 ))
+
+# 个人免费邮箱域：联系方式互证的排除集（比 MAIL_INFRA_ROOTS 更宽——
+# 互证只在企业邮箱上有意义，两边页脚都写 163.com 客服邮箱的交集是假证据）
+FREE_MAIL_ROOTS = MAIL_INFRA_ROOTS | frozenset((
+    "foxmail.com", "hotmail.com", "live.com", "yahoo.com", "yahoo.co.jp",
+    "139.com", "189.cn", "tom.com", "sina.com.cn", "icloud.com",
+    "fovweb.com", "msn.com", "aol.com",
+))
+
+
+def _biz_emails(emails):
+    """过滤个人免费邮箱：返回可能是企业邮箱的子集（顺序保持）。"""
+    out = set()
+    for e in (emails or ()):
+        d = (e or "").split("@")[-1].lower().strip()
+        if not d:
+            continue
+        if not any(d == r or d.endswith("." + r) for r in FREE_MAIL_ROOTS):
+            out.add(e)
+    return out
+
+
+def _parse_created(s):
+    """解析 whois/RDAP 注册日期为 date（兼容 2020-01-01 / 2020/1/1 / ISO 带 T）；失败 None。"""
+    m = re.match(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})", (s or "").strip())
+    if not m:
+        return None
+    try:
+        import datetime as _dt
+        return _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
 
 
 def extract_tracking_ids(text, limit=12):
@@ -4479,7 +4511,7 @@ class Engine(object):
                        "site_codes": set(), "police_beians": set(),
                        "trackings": set(), "registry_ids": set(),
                        "verify_tokens": set(),
-                       "rdap_orgs": set(), "asns": set()}
+                       "rdap_orgs": set(), "asns": set(), "domain_created": {}}
         self.ip_notes = {}        # ip -> info dict
         self.provider_records = []
         self.provider_stats = {}
@@ -5058,7 +5090,8 @@ class Engine(object):
                 self._add_verified_domain(dom)
                 return True
             # 联系方式一致：无备案/无证书网站的最强替代证据
-            if ((page_emails & self.anchor["emails"])
+            # 邮箱互证过滤个人免费邮箱域（两边都写 163.com 客服邮箱不算一致）
+            if ((_biz_emails(page_emails) & _biz_emails(self.anchor["emails"]))
                     or (page_phones & self.anchor["phones"])):
                 self._remember_asset(dom, info)
                 self._add_verified_domain(dom)
@@ -5130,7 +5163,7 @@ class Engine(object):
                     continue
                 if not lp.get("text"):
                     continue
-                if (set(lp["emails"]) & self.anchor["emails"]
+                if (_biz_emails(lp["emails"]) & _biz_emails(self.anchor["emails"])
                         or set(lp["phones"]) & self.anchor["phones"]
                         or set(lp["trackings"]) & self.anchor["trackings"]
                         or set(lp["registry_ids"]) & self.anchor["registry_ids"]
@@ -5197,6 +5230,8 @@ class Engine(object):
             if getattr(self, "intl_mode", False):
                 rd_org, rd = self._rdap_hit(
                     d, set(self.names) | set(self.anchor["orgs"]))
+                if rd.get("created"):
+                    self.anchor["domain_created"][d] = rd["created"]
                 if rd_org:
                     a.rdap_org = rd_org
                     a.rdap_country = rd.get("country", "")
@@ -5653,6 +5688,8 @@ class Engine(object):
             progress(43 + int(2 * _wi / max(1, len(whois_domains))),
                      "Whois / RDAP %d/%d" % (_wi + 1, len(whois_domains)))
             w = parse_whois(whois_query(d))
+            if w.get("created"):
+                self.anchor["domain_created"][d] = w["created"]
             org = w.get("org") or ""
             private = any(m in org for m in PRIVACY_ORG_MARKERS)
             if org and not private:
@@ -6176,6 +6213,13 @@ class Engine(object):
             if a.rdap_org and any(_org_match(o, a.rdap_org) for o in orgs):
                 ev.append("A|RDAP注册人一致:%s" % a.rdap_org[:40])
                 A += 1
+            elif (a.rdap_org and orgs and len(a.rdap_org) >= 4
+                  and not any(m.lower() in a.rdap_org.lower()
+                              for m in PRIVACY_ORG_MARKERS)):
+                # 负面证据：注册人与全部锚点组织名都不一致 → 冲突标记（不计分）。
+                # whois/RDAP 是注册局数据，指向别家时"确认"的可信度动摇；
+                # 只降级不剔除——可能是注册商名等噪音，人工复核兜底
+                ev.append("X|RDAP注册人不一致:%s" % a.rdap_org[:40])
             if a.asn_org and a.ip and a.ip in self.asn_owned_ips:
                 ev.append("A|自有ASN:%s %s" % (a.asn or "", a.asn_org[:30]))
                 A += 1
@@ -6201,8 +6245,10 @@ class Engine(object):
                 ev.append("B|favicon一致:%s" % a.favicon)
                 B += 1
             # 无备案/无证书网站：联系方式、页脚单位、互链
-            if a.emails and (a.emails & self.anchor["emails"]):
-                ev.append("B|联系邮箱一致:%s" % sorted(a.emails & self.anchor["emails"])[0])
+            # 邮箱互证过滤个人免费邮箱域：两边都是 163.com/qq.com 的交集不算一致
+            _a_mail = _biz_emails(a.emails) & _biz_emails(self.anchor["emails"])
+            if a.emails and _a_mail:
+                ev.append("B|联系邮箱一致:%s" % sorted(_a_mail)[0])
                 B += 1
             if a.phones and (a.phones & self.anchor["phones"]):
                 ev.append("B|联系电话一致:%s" % sorted(a.phones & self.anchor["phones"])[0])
@@ -6316,6 +6362,30 @@ class Engine(object):
             elif A == 0 and B == 0 and is_third_party_infra(host):
                 a.confidence = "存疑"
                 a.reject_reason = "第三方云/CDN资源，且无强关联证据"
+            # ---------- 仿冒嫌疑（负面维度） ----------
+            # 钓鱼/仿冒站会抄全套真实证据（备案号/公司名/页脚），分级只验
+            # "一致"防不了"故意的证据一致"。域名注册时间是反向维度之一：
+            # 多数仿冒站用新注册域名，但**养老域名钓鱼（aged domain，购买
+            # 多年Registration的过期域名）会绕过此信号**——所以它只是降级
+            # 提示信号而非判决：压回疑似交人工复核，不直接剔除（也可能真是新业务）
+            created = _parse_created(
+                self.anchor["domain_created"].get(root_domain(host) or host, ""))
+            if created and (A >= 1 or B >= 2):
+                age_days = (datetime.now().date() - created).days
+                if 0 <= age_days < 90:
+                    ev.append("W|域名注册不足90天(仿冒嫌疑):%s"
+                              % created.isoformat())
+                    if a.confidence == "确认":
+                        a.confidence = "疑似"
+                        a.reject_reason = (
+                            "证据齐但域名注册仅 %d 天——仿冒站常抄全套真证据，"
+                            "需人工复核" % max(age_days, 0))
+            # 负面证据压级：确认级遇到 RDAP 冲突 → 疑似等人工复核
+            if a.confidence == "确认" and any(x.startswith("X|") for x in ev):
+                a.confidence = "疑似"
+                a.reject_reason = ("证据冲突:RDAP注册人与锚点组织名不一致"
+                                   "（%s），需人工复核"
+                                   % a.rdap_org[:40])
             a.evidence = ev
 
     # ---- 4.4 资产范围过滤（用户提供的 URL/域名/IP 清单） ----
