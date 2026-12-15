@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.24.3"
+__version__ = "0.24.4"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -991,6 +991,38 @@ def _biz_emails(emails):
         if not any(d == r or d.endswith("." + r) for r in FREE_MAIL_ROOTS):
             out.add(e)
     return out
+
+
+# 公信 CA 关键词：证书 O= 互证的信任等级依赖签发方——公信 CA 签发的证书
+# 组织名经过域名验证（OV/EV 类），自签/不知名 CA 的证书 O= 是填写值
+KNOWN_PUBLIC_CAS = (
+    "digicert", "globalsign", "sectigo", "comodo", "let's encrypt",
+    "letsencrypt", "geotrust", "thawte", "godaddy", "entrust", "cfca",
+    "trustasia", "symantec", "wosign", "certum", "actalis", "swisssign",
+    "ssl.com", "amazon trust", "google trust", "microsoft", "zerossl",
+    "buypass", "harica", "izenpe", "xinsec", "vtrust", "unitedssl",
+)
+
+
+def _is_public_ca(issuer):
+    """判断证书签发者是否公信 CA（关键词匹配，空 issuer 返回 False）。"""
+    i = (issuer or "").lower()
+    return bool(i) and any(ca in i for ca in KNOWN_PUBLIC_CAS)
+
+
+def _ip6_prefix64(ip):
+    """取 IPv6 地址的 /64 前缀（前 4 组 hex，去前导零归一化）。
+
+    用 socket.inet_pton 规范化后再切——兼容压缩写法（2001:db8::1）；
+    解析失败（非法地址/IPv4）返回空串。
+    """
+    import socket as _s
+    try:
+        raw = _s.inet_pton(_s.AF_INET6, (ip or "").strip())
+    except Exception:
+        return ""
+    parts = ["%02x%02x" % (raw[i], raw[i + 1]) for i in range(0, 8, 2)]
+    return ":".join(p.lstrip("0").lower() or "0" for p in parts)
 
 
 def _parse_created(s):
@@ -3918,7 +3950,8 @@ class Asset(object):
                  "emails", "phones", "authorities", "refs",
                  "site_code", "police_beian", "rdap_org", "rdap_country",
                  "trackings", "registry_ids", "asn", "asn_org",
-                 "verify_tokens", "scope", "cloud", "ipv6", "ssl_expire")
+                 "verify_tokens", "scope", "cloud", "ipv6", "ssl_expire",
+                 "cert_issuer", "evidence_at")
 
     def __init__(self, host, port=None, scheme=None):
         self.host = host
@@ -3934,6 +3967,8 @@ class Asset(object):
         self.tech = ""
         self.cert_org = ""
         self.cert_san = ""
+        self.cert_issuer = ""
+        self.evidence_at = ""
         self.beian = ""
         self.analytics = ""
         self.favicon = ""
@@ -4020,7 +4055,7 @@ def _merge_assets(dst, src):
     for s in ("ip", "title", "server", "scheme", "status", "beian", "prov_beian",
               "prov_cert", "prov_org", "cert_org", "cert_san", "analytics",
               "favicon", "credit_code", "site_code", "police_beian",
-              "rdap_org", "rdap_country", "asn", "asn_org"):
+              "rdap_org", "rdap_country", "asn", "asn_org", "cert_issuer"):
         if not getattr(dst, s):
             setattr(dst, s, getattr(src, s))
 
@@ -4511,7 +4546,8 @@ class Engine(object):
                        "site_codes": set(), "police_beians": set(),
                        "trackings": set(), "registry_ids": set(),
                        "verify_tokens": set(),
-                       "rdap_orgs": set(), "asns": set(), "domain_created": {}}
+                       "rdap_orgs": set(), "asns": set(), "domain_created": {},
+                       "ipv6": set()}
         self.ip_notes = {}        # ip -> info dict
         self.provider_records = []
         self.provider_stats = {}
@@ -5311,6 +5347,7 @@ class Engine(object):
                     if cert:
                         a.cert_org = cert.get("org", "")
                         a.cert_san = ",".join(cert.get("sans", [])[:20])
+                        a.cert_issuer = cert.get("issuer", "")
                         if a.cert_org:
                             self.anchor["orgs"].add(a.cert_org)
                             log("  锚点证书O=: %s" % a.cert_org, "+")
@@ -5430,6 +5467,9 @@ class Engine(object):
                 if ip6 and ip6 not in self.ipv6_prefixes:
                     self.ipv6_prefixes.add(ip6)
                     log("  AAAA: %s" % ip6)
+                # 锚点域名的 AAAA 单独留档：分级时与资产 IPv6 互证
+                if ip6:
+                    self.anchor["ipv6"].add(ip6)
             # 域名验证令牌：同一 owner 常跨域复用，记入锚点供跨域反查
             vtoks = extract_verify_tokens(txt_all)
             if vtoks:
@@ -5931,6 +5971,7 @@ class Engine(object):
                 if cert:
                     a.cert_org = cert.get("org", "")
                     a.cert_san = ",".join(cert.get("sans", [])[:20])
+                    a.cert_issuer = cert.get("issuer", "")
                     # SSL 证书临期检查（商业平台常见风险项"临期证书"）：
                     # 30 天内到期 → 风险线索；过期 → 更高优先级提示
                     na = cert.get("not_after", "")
@@ -6207,8 +6248,16 @@ class Engine(object):
                 ev.append("A|公安备案号一致:%s" % a.police_beian)
                 A += 1
             if a.cert_org and any(_org_match(o, a.cert_org) for o in orgs):
-                ev.append("A|证书O=一致:%s" % a.cert_org)
-                A += 1
+                # CA 粒度：公信 CA 签发的证书组织名经过域名验证（OV/EV），
+                # 自签/不知名 CA 的证书 O= 是填写值——同为互证，信任差一级。
+                # issuer 未知（旧断点数据/TLS 探测失败）不降权，维持 A：
+                # 降权只对"明确是自签/不知名 CA"生效
+                if not a.cert_issuer or _is_public_ca(a.cert_issuer):
+                    ev.append("A|证书O=一致:%s" % a.cert_org)
+                    A += 1
+                else:
+                    ev.append("B|证书O=一致(非公信CA,降权):%s" % a.cert_org)
+                    B += 1
             # 国际站点：RDAP 注册人（最接近备案的权威归属）与自有 ASN
             if a.rdap_org and any(_org_match(o, a.rdap_org) for o in orgs):
                 ev.append("A|RDAP注册人一致:%s" % a.rdap_org[:40])
@@ -6241,9 +6290,7 @@ class Engine(object):
                 else:
                     ev.append("B|官方注册号一致:%s" % sorted(regs)[0])
                     B += 1
-            if a.favicon and a.favicon in self.anchor["favicon"]:
-                ev.append("B|favicon一致:%s" % a.favicon)
-                B += 1
+            _fav_hit = a.favicon and a.favicon in self.anchor["favicon"]
             # 无备案/无证书网站：联系方式、页脚单位、互链
             # 邮箱互证过滤个人免费邮箱域：两边都是 163.com/qq.com 的交集不算一致
             _a_mail = _biz_emails(a.emails) & _biz_emails(self.anchor["emails"])
@@ -6346,6 +6393,33 @@ class Engine(object):
                 ev.append("C|平台IP命中:%s" % ip)
                 C += 1
 
+            # favicon 统一在判定前处理：它是弱独特性证据（统一采购/行业
+            # 模板的站图标相同——同市学校/政务站常见），唯一命中时不单独
+            # 给 B；有其他证据佐证才计 B，否则只算模板线索 C
+            if _fav_hit:
+                if A >= 1 or B >= 1:
+                    ev.append("B|favicon一致:%s" % a.favicon)
+                    B += 1
+                else:
+                    ev.append("C|favicon相同(模板嫌疑,待核):%s" % a.favicon)
+                    C += 1
+
+            # IPv6 证据路径：同地址给 B（v6 无 NAT，同地址=同一台机器），
+            # 同 /64 前缀给 C（同一广播段，多为同一 ISP 分配）
+            _v6 = set(getattr(a, "ipv6", ()) or ())
+            if _v6 and self.anchor["ipv6"]:
+                _v6_same = _v6 & self.anchor["ipv6"]
+                if _v6_same:
+                    ev.append("B|IPv6地址与锚点一致:%s" % sorted(_v6_same)[0])
+                    B += 1
+                else:
+                    _same_pfx = ({_ip6_prefix64(x) for x in _v6} &
+                                 {_ip6_prefix64(x) for x in self.anchor["ipv6"]})
+                    _same_pfx.discard("")
+                    if _same_pfx:
+                        ev.append("C|IPv6前缀与锚点同源:%s" % sorted(_same_pfx)[0])
+                        C += 1
+
             # ---------- 判定 ----------
             if A >= 1 or B >= 2:
                 a.confidence = "确认"
@@ -6386,6 +6460,8 @@ class Engine(object):
                 a.reject_reason = ("证据冲突:RDAP注册人与锚点组织名不一致"
                                    "（%s），需人工复核"
                                    % a.rdap_org[:40])
+            # 证据采集时间：备案会注销、页面会易主，复核时先看新旧
+            a.evidence_at = datetime.now().strftime("%Y-%m-%d %H:%M")
             a.evidence = ev
 
     # ---- 4.4 资产范围过滤（用户提供的 URL/域名/IP 清单） ----
@@ -7781,7 +7857,7 @@ class Engine(object):
                 "server", "tech", "cert_org", "cert_san", "beian", "analytics",
                 "favicon", "providers", "prov_kinds", "prov_beian", "prov_cert",
                 "prov_org", "source", "evidence", "reject_reason", "urls",
-                "plain", "findings", "emails", "phones", "authorities", "refs",
+                "plain", "findings", "evidence_at", "emails", "phones", "authorities", "refs",
                 "site_code", "police_beian", "rdap_org", "rdap_country",
                 "trackings", "registry_ids", "asn", "asn_org", "verify_tokens",
                 "cloud"]
@@ -7805,6 +7881,7 @@ class Engine(object):
                         ";".join(sorted(a.urls)),
                         plain_evidence(a.evidence),
                         ";".join(sorted(a.findings)),
+                        getattr(a, "evidence_at", ""),
                         ";".join(sorted(a.emails)),
                         ";".join(sorted(a.phones)),
                         ";".join(sorted(a.authorities)),
@@ -9096,6 +9173,12 @@ _PLAIN_EVIDENCE = (
     ("A|平台domain命中", "测绘平台按目标域名检索命中该站"),
     ("B|统计ID一致", "该站与目标单位官网使用同一个访问统计账号"),
     ("B|favicon一致", "该站网站图标与目标单位官网相同（同模板建站）"),
+    ("B|IPv6地址与锚点一致", "该站 IPv6 地址与目标单位主域名解析的地址相同（同一台机器）"),
+    ("C|IPv6前缀与锚点同源", "该站 IPv6 与目标单位在同一个 /64 网段（同一条宽带）"),
+    ("B|证书O=一致(非公信CA,降权)", "该站证书里的单位名与目标一致，但证书不是公信机构签发（可能是自签）"),
+    ("C|favicon相同(模板嫌疑,待核)", "该站网站图标与目标官网相同，但这是同模板建站的常见现象，需人工确认"),
+    ("W|域名注册不足90天(仿冒嫌疑)", "该站证据齐全但域名是新注册的——仿冒钓鱼站常抄全套真信息，建议人工核实"),
+    ("X|RDAP注册人不一致", "该域名的注册人与目标单位不一致——证据有冲突，建议人工核实"),
     ("B|联系邮箱一致", "该站页面上的联系邮箱与目标单位官网一致"),
     ("B|联系电话一致", "该站页面上的联系电话与目标单位官网一致"),
     ("B|页脚主办/版权单位一致", "该站页脚的主办/版权单位与目标单位名称一致"),
@@ -9992,6 +10075,7 @@ def stix_like_asset(a, org_names=()):
             "asn": a.asn or "", "asn_org": a.asn_org or "",
             "beian": a.beian or "", "cert_org": a.cert_org or "",
             "credit_code": a.credit_code or "",
+            "evidence_at": getattr(a, "evidence_at", ""),
         },
         "evidence": observed,
         "reject_reason": a.reject_reason or "",
