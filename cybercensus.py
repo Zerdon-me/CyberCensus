@@ -9479,7 +9479,12 @@ def build_parser():
                    help="内网模式扫描网段（可多次/跨网段）：--intranet-net 10.0.0.0/16 --intranet-net 172.20.5.0/24——"
                         "堡垒机/内网服务器视角扫非本机网段用；上限 65536 IP。不指定则自动探测本机网卡网段")
     p.add_argument("--no-intranet-auto", action="store_true", dest="intranet_auto_false",
-                   help="内网模式不自动探测本机网卡网段（只用 --ip 指定的网段）")
+                   help="内网模式不自动探测本机网卡网段（只用 --intranet-net 指定的网段）")
+    p.add_argument("--intranet-skip", default="", dest="intranet_skip", metavar="LIST",
+                   help="禁扫清单（批量不能碰的资产）：IP / IP:端口 / CIDR，逗号分隔——"
+                        "命中的主机/端口直接跳过不发包，如 10.0.5.0/24,10.0.9.7:3389,10.0.9.9")
+    p.add_argument("--intranet-dirs", action="store_true", dest="intranet_dirs",
+                   help="内网模式开目录暴露面扫描（多级目录字典 × Web 资产，较耗时，默认关）")
     p.add_argument("--yes", action="store_true", help="跳过主动扫描的授权确认")
     p.add_argument("--targeted", action="store_true", dest="targeted",
                    help="定向扫描：只测给定 IP/域名（端口+Web+敏感路径），跳过子域名收集与资产发现——资产范围已由客户提供时用")
@@ -9900,7 +9905,8 @@ def grab_banner(ip, port, timeout=3):
 
 
 def scan_intranet_alive(nets, ports=INTRANET_PORTS, threads=64, use_ping=True,
-                        progress=None, should_stop=None):
+                        progress=None, should_stop=None,
+                        skip_nets=(), skip_ips=()):
     """网段存活与服务扫描：TCP 常见端口 + ICMP（可选）。
 
     返回 {ip: {"ports": [..], "alive": "tcp"/"icmp+tcp"/"icmp", "banners": {}}}
@@ -9923,15 +9929,15 @@ def scan_intranet_alive(nets, ports=INTRANET_PORTS, threads=64, use_ping=True,
     if len(targets) > 65536:
         log("网段展开 %d 个 IP，超过上限 65536——请用更小的 CIDR（如 /24）" % len(targets), "!")
         targets = targets[:65536]
-    if _skip_nets0 or _skip_ips0:
+    if skip_nets or skip_ips:
         def _not_skipped(t):
-            for cn in _skip_nets0:
+            for cn in skip_nets:
                 try:
                     if ipaddress.ip_address(t) in ipaddress.ip_network(cn, strict=False):
                         return False
                 except ValueError:
                     continue
-            return t not in _skip_ips0
+            return t not in skip_ips
         targets = [t for t in targets if _not_skipped(t)]
     if skip_nets or skip_ips:
         def _not_skipped(t):
@@ -10117,25 +10123,11 @@ def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
 
     # 2) 存活与服务扫描
     ports = getattr(args, "intranet_ports", None) or list(INTRANET_PORTS)
-    _skip_nets0, _skip_ips0 = [], set()
-    for tok in re.split(r"[,;\s]+", getattr(args, "intranet_skip", "") or ""):
-        tok = tok.strip()
-        if not tok:
-            continue
-        if "/" in tok:
-            _skip_nets0.append(tok)
-        elif ":" in tok:
-            _skip_ips0.add(tok.rpartition(":")[0])
-        else:
-            _skip_ips0.add(tok)
-    if _skip_nets0 or _skip_ips0:
-        log("禁扫清单生效: 网段 %s / IP %s —— 这些目标不发包"
-            % ("、".join(_skip_nets0) or "无",
-               "、".join(sorted(_skip_ips0)) or "无"), "!")
     progress(10, "内网存活扫描")
     alive = scan_intranet_alive(nets, ports=ports,
                                 threads=args.threads, use_ping=True,
-                                progress=progress, should_stop=_stopped)
+                                progress=progress, should_stop=_stopped,
+                                skip_nets=skip_nets, skip_ips=skip_ips)
     alive = {ip: v for ip, v in alive.items() if not _skipped(ip)}
     for ip in list(alive):
         _ps = set(alive[ip]["ports"] or [])

@@ -455,7 +455,7 @@ TERMS_ACCEPTED = os.path.join(BASE_DIR, ".terms_accepted")
 MODE_MAP = {"被动": "passive", "标准": "standard", "复核": "verify",
             "主动": "active", "筛选器": "scope", "定向": "targeted",
             "自定义": "custom", "内网": "intranet"}
-MODE_ORDER = ["被动", "标准", "复核", "主动", "筛选器", "定向", "自定义", "内网"]
+MODE_ORDER = ["被动", "标准", "复核", "主动", "筛选器", "定向", "自定义"]
 
 
 def _mode_labels():
@@ -1393,17 +1393,90 @@ class App(ctk.CTk):
         self.lbl_preview.pack(anchor="w", padx=16, pady=(0, 7))
 
         # ---- 模式卡片（点击切换，视觉差异明显） ----
-        self._section(m, tr("// MODE  ·  扫描模式（点击卡片切换）"))
-        frm_modes = ctk.CTkFrame(m, fg_color="transparent")
+        # ---- 视图切换：外网测绘 / 内网测绘（两个独立页面，防混） ----
+        self.seg_view = ctk.CTkSegmentedButton(
+            m, values=[tr("🌐 外网测绘"), tr("🖥 内网测绘")],
+            command=self._switch_view, font=ctk.CTkFont(size=13, weight="bold"),
+            selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+            unselected_color=CARD, fg_color=CARD, height=30)
+        self.seg_view.set(tr("🌐 外网测绘"))
+        self.seg_view.pack(fill="x", pady=(0, 6))
+
+        self.frm_ext = ctk.CTkFrame(m, fg_color="transparent")
+        self.frm_ext.pack(fill="x")
+
+        # ---- 内网测绘页面（独立面板：与外网模式卡完全分开） ----
+        self.frm_intranet = ctk.CTkFrame(m, fg_color="transparent")
+        it_head = ctk.CTkFrame(self.frm_intranet, corner_radius=8,
+                               fg_color=CARD, border_width=1,
+                               border_color=STROKE)
+        it_head.pack(fill="x")
+        ctk.CTkLabel(it_head, text=tr("🖥 内网测绘  //  INTRANET DISCOVERY"),
+                     font=ctk.CTkFont(size=15, weight="bold"),
+                     text_color=TEXT, anchor="w").pack(anchor="w", padx=14,
+                                                      pady=(10, 0))
+        ctk.CTkLabel(it_head, text=tr(
+            "断网环境专用：自动探测本机主网卡网段开始扫描，发现即登记全部内网资产。"
+            "全程不访问外网；SMB 只登记不做凭据尝试；域控只标记不攻击。"),
+            font=self.f_mono_sm, text_color=GRAY, anchor="w",
+            justify="left", wraplength=900).pack(anchor="w", padx=14,
+                                                 pady=(2, 8))
+        it_body = ctk.CTkFrame(self.frm_intranet, corner_radius=8,
+                               fg_color=CARD, border_width=1,
+                               border_color=STROKE)
+        it_body.pack(fill="x", pady=(6, 0))
+        ctk.CTkLabel(it_body, text=tr("扫描网段（CIDR，可多个空格分隔，留空=自动探测主网卡）"),
+                     font=self.f_mono_sm, text_color=GRAY,
+                     anchor="w").pack(anchor="w", padx=14, pady=(10, 0))
+        self.var_intranet_nets = ctk.StringVar(value="")
+        ctk.CTkEntry(it_body, textvariable=self.var_intranet_nets,
+                     placeholder_text=tr("如：10.0.0.0/16 172.20.5.0/24（多层内网/跨网段都可）"),
+                     ).pack(fill="x", padx=14, pady=(2, 8))
+        self.var_intranet_auto = ctk.BooleanVar(value=True)
+        self.var_it_sensitive = ctk.BooleanVar(value=True)
+        self.var_it_dirs = ctk.BooleanVar(value=False)
+        ctk.CTkSwitch(it_body, text=tr("自动探测本机主网卡网段"),
+                      variable=self.var_intranet_auto,
+                      progress_color=ACCENT).pack(anchor="w", padx=14, pady=2)
+        ctk.CTkSwitch(it_body, text=tr("敏感路径探测（.git/.env/备份，默认开）"),
+                      variable=self.var_it_sensitive,
+                      progress_color=ACCENT).pack(anchor="w", padx=14, pady=2)
+        ctk.CTkSwitch(it_body, text=tr("目录暴露面扫描（多级字典，较耗时）"),
+                      variable=self.var_it_dirs,
+                      progress_color=ORANGE).pack(anchor="w", padx=14, pady=2)
+        ctk.CTkLabel(it_body, text=tr("禁扫清单（不能碰的资产：IP / IP:端口 / CIDR，逗号分隔）"),
+                     font=self.f_mono_sm, text_color=GRAY,
+                     anchor="w").pack(anchor="w", padx=14, pady=(8, 0))
+        self.var_intranet_skip = ctk.StringVar(value="")
+        ctk.CTkEntry(it_body, textvariable=self.var_intranet_skip,
+                     placeholder_text=tr("如：10.0.5.0/24,10.0.9.7:3389,10.0.9.9"),
+                     ).pack(fill="x", padx=14, pady=(2, 10))
+        ctk.CTkLabel(self.frm_intranet, text=tr(
+            "// 禁扫清单与端口等高级选项在「高级参数」里配置"),
+            font=self.f_mono_sm, text_color=GRAY, anchor="w"
+            ).pack(anchor="w", padx=2, pady=(4, 0))
+
+
+        self._section(self.frm_ext, tr("// MODE  ·  扫描模式（点击卡片切换）"))
+        frm_modes = ctk.CTkFrame(self.frm_ext, fg_color="transparent")
         frm_modes.pack(fill="x")
-        for c in range(len(MODE_ORDER)):
+        for c in range(len(MODE_ORDER) - 1):
             frm_modes.grid_columnconfigure(c, weight=1, uniform="modes")
         self.mode_cards = {}
+        _card_parent = {"被动": frm_modes, "标准": frm_modes,
+                        "复核": frm_modes, "主动": frm_modes,
+                        "筛选器": frm_modes, "定向": frm_modes,
+                        "自定义": frm_modes, "内网": self.frm_intranet}
         for i, name in enumerate(MODE_ORDER):
             code, color, hover, desc, chips = MODE_META[name]
-            card = ctk.CTkFrame(frm_modes, corner_radius=10, fg_color=CARD,
-                                border_width=1, border_color=STROKE, cursor="hand2")
-            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0))
+            card = ctk.CTkFrame(_card_parent[name], corner_radius=10,
+                                fg_color=CARD,
+                                border_width=1, border_color=STROKE,
+                                cursor="hand2")
+            if name == "内网":
+                continue          # 内网卡单独建（见循环后），避免混用几何管理
+            card.grid(row=0, column=i, sticky="nsew",
+                      padx=(0 if i == 0 else 6, 0))
             card.grid_columnconfigure(0, weight=1)
             top = ctk.CTkFrame(card, fg_color="transparent")
             top.grid(row=0, column=0, sticky="ew", padx=12, pady=(7, 0))
@@ -1429,9 +1502,36 @@ class App(ctk.CTk):
             self.mode_cards[name] = {"frame": card, "title": title, "code": code_lbl,
                                      "dot": dot, "chip": chip, "index": idx,
                                      "color": color, "hover": hover}
+        # 内网大卡（内网容器专属，占满宽）
+        _name = "内网"
+        _code, _color, _hover, _desc, _chips = MODE_META[_name]
+        _card = ctk.CTkFrame(self.frm_intranet, corner_radius=10, fg_color=CARD,
+                             border_width=1, border_color=STROKE, cursor="hand2")
+        _card.pack(fill="x")
+        _idx = ctk.CTkLabel(_card, text="08", font=self.f_mono_sm, text_color=GRAY)
+        _idx.pack(anchor="w", padx=12, pady=(7, 0))
+        _title = ctk.CTkLabel(_card, text=tr(_name),
+                              font=ctk.CTkFont(size=14, weight="bold"),
+                              text_color=TEXT, anchor="w")
+        _title.pack(anchor="w", padx=12)
+        _code_lbl = ctk.CTkLabel(_card, text=_code, font=self.f_mono_sm,
+                                 text_color=GRAY, anchor="w")
+        _code_lbl.pack(anchor="w", padx=12)
+        _chip = ctk.CTkLabel(_card, text=" · ".join(tr(c) for c in _chips),
+                             font=self.f_mono_sm, text_color=GRAY, anchor="w")
+        _chip.pack(anchor="w", padx=12, pady=(4, 8))
+        for _w in (_card, _title, _code_lbl, _chip):
+            _w.bind("<Button-1>", lambda e, k=_name: self._select_mode(k))
+        _card.bind("<Enter>", lambda e, c=_card, k=_name:
+                   self._mode_hover(c, k, True))
+        _card.bind("<Leave>", lambda e, c=_card, k=_name:
+                   self._mode_hover(c, k, False))
+        self.mode_cards[_name] = {"frame": _card, "title": _title,
+                                  "code": _code_lbl, "dot": _idx, "chip": _chip,
+                                  "index": _idx, "color": _color, "hover": _hover}
 
         # ---- 能力矩阵（随模式实时变化） ----
-        box = ctk.CTkFrame(m, corner_radius=8, fg_color=CARD_HI,
+        box = ctk.CTkFrame(self.frm_ext, corner_radius=8, fg_color=CARD_HI,
                            border_width=1, border_color=STROKE)
         box.pack(fill="x", pady=(6, 0))
         self.cap_row = ctk.CTkFrame(box, fg_color="transparent")
@@ -1450,8 +1550,9 @@ class App(ctk.CTk):
         # 注意：不用 CTkScrollableFrame——其 canvas 宽度绑定在 pack(fill="x")
         # 下有已知 bug（内容画到可视区外，面板显示空白）。20 项用 3 行网格
         # 放得下，不需要内层滚动。
-        self.frm_phases = ctk.CTkFrame(m, corner_radius=8, fg_color=CARD,
-                                       border_width=1, border_color=STROKE)
+        self.frm_phases = ctk.CTkScrollableFrame(
+            self.frm_ext, height=170, corner_radius=8, fg_color=CARD,
+            border_width=1, border_color=STROKE)
         # 顶行：标题 + 快捷操作（grid，第 0 行）
         self.frm_phases.grid_rowconfigure(0, weight=0)
         self.lbl_phases = ctk.CTkLabel(
@@ -1470,11 +1571,13 @@ class App(ctk.CTk):
                           command=fn).grid(row=0, column=6 + ci, sticky="e",
                                            padx=(2 if ci else 6, 8 if ci == 3 else 2),
                                            pady=(7, 0))
-        # 勾选项网格布局：组标题占整行，功能点每行 10 个（宽屏）——不用
-        # 内层滚动，面板高度随行数固定，规避 CTkScrollableFrame 宽度 bug
+        # 勾选项网格布局：组标题占整行，功能点按面板宽度自适应列数
+        # （窄屏 5 列 / 宽屏 10 列），超出高度由外层滑轮滚动
         self.var_phases = {}
+        self._phases_cols = 10
         for col in range(10):
             self.frm_phases.grid_columnconfigure(col, weight=1, uniform="ph")
+        self.frm_phases.bind("<Configure>", self._phases_reflow)
         gpos = 1   # 行游标（0 行留给顶行标题已在上方）
         gi = 0
         for gname, items in ((tr("资产发现（会扩张范围）"), PHASE_ITEMS[:12]),
@@ -1967,6 +2070,23 @@ class App(ctk.CTk):
         self.adv_win.lift()
         self.adv_win.focus_force()
 
+    # ---- 外网/内网 两页切换 ----
+    def _switch_view(self, value):
+        """外网测绘 / 内网测绘 页面切换。"""
+        if value == tr("🖥 内网测绘"):
+            self.frm_ext.pack_forget()
+            self.frm_intranet.pack(fill="x")
+            self._select_mode("内网")
+            try:
+                self.tabview.set(tr("内网资产"))
+            except Exception:
+                pass
+        else:
+            self.frm_intranet.pack_forget()
+            self.frm_ext.pack(fill="x")
+            if self._mode == "内网":
+                self._select_mode("标准")
+
     # ---- 模式切换（视觉联动：卡片 / 能力矩阵 / 主按钮 / 进度条 / 标签页）----
     def _mode_hover(self, card, name, on):
         if name == self._mode:
@@ -2003,6 +2123,17 @@ class App(ctk.CTk):
         self.tabview.configure(segmented_button_selected_color=color,
                                segmented_button_selected_hover_color=hover)
         self.lbl_mode_tag.configure(text=code, text_color=color)
+        # 内网模式：切到内网页容器（外网模式卡/矩阵隐藏）
+        try:
+            if name == "内网":
+                self.frm_ext.pack_forget()
+                self.frm_intranet.pack(fill="x")
+                self.seg_view.set(tr("🖥 内网测绘"))
+            else:
+                self.frm_intranet.pack_forget()
+                self.frm_ext.pack(fill="x")
+        except Exception:
+            pass
         # 自定义模式：显示功能勾选面板；其它模式隐藏
         try:
             if name == "自定义":
@@ -2042,6 +2173,40 @@ class App(ctk.CTk):
                 self._update_adv_hint("自定义")
             except Exception:
                 pass
+
+    def _phases_reflow(self, event=None):
+        """面板宽度变化 → 按宽度重排功能点列数（窄屏 5 列，宽屏 10 列）。"""
+        try:
+            w = self.frm_phases.winfo_width()
+            if w < 50:
+                return
+            cols = max(4, min(10, w // 150))
+            if cols == self._phases_cols:
+                return
+            self._phases_cols = cols
+            row = 1
+            for gname, items in ((tr("资产发现（会扩张范围）"), PHASE_ITEMS[:12]),
+                                 (tr("测试执行（只碰已知资产）"),
+                                  PHASE_ITEMS[12:])):
+                glbl = [c for c in self.frm_phases.winfo_children()
+                        if isinstance(c, ctk.CTkLabel)
+                        and ("// " + gname) == c.cget("text")]
+                if glbl:
+                    glbl[0].grid(row=row, column=0, columnspan=cols, sticky="ew")
+                row += 1
+                gi = 0
+                for key, _label in items:
+                    cb = [c for c in self.frm_phases.winfo_children()
+                          if isinstance(c, ctk.CTkCheckBox)
+                          and c.cget("text") == tr(_label)]
+                    if cb:
+                        cb[0].grid(row=row, column=gi % cols, sticky="w")
+                    gi += 1
+                    if gi % cols == 0:
+                        row += 1
+                row += 1
+        except Exception:
+            pass
 
     def _phases_setall(self, val):
         for v in self.var_phases.values():
@@ -3415,7 +3580,8 @@ class App(ctk.CTk):
         if errors:
             messagebox.showerror("目标解析失败", "\n".join(errors))
             return
-        if not names and not domains and not ips:
+        intranet = self._mode == "内网"
+        if not names and not domains and not ips and not intranet:
             messagebox.showwarning(
                 "缺少目标",
                 "请输入单位名称 / 域名 / IP / 网段\n"
@@ -3492,7 +3658,14 @@ class App(ctk.CTk):
             targeted=targeted,
             phases=phases,
             intranet=intranet,
-            intranet_auto=self.var_intranet_auto.get(),
+            intranet_auto=(self.var_intranet_auto.get()
+                           if self._mode == "内网" else True),
+            intranet_nets=[x.strip() for x in
+                           self.var_intranet_nets.get().replace(",", " ").split()
+                           if x.strip()] if self._mode == "内网" else None,
+            intranet_skip=self.var_intranet_skip.get() if self._mode == "内网" else "",
+            intranet_sensitive=self.var_it_sensitive.get(),
+            intranet_dirs=self.var_it_dirs.get(),
         )
         if self._mode == "自定义":
             # 勾选项与底层开关对齐：勾=开，不勾=关（build_args 只认 mode）

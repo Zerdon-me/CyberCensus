@@ -16,7 +16,7 @@ cc.PROGRESS_HOOK = lambda p, t="": None
 
 
 def fake_scan(nets, ports=None, threads=64, use_ping=True,
-              progress=None, should_stop=None):
+              progress=None, should_stop=None, skip_nets=(), skip_ips=()):
     return {
         "10.99.0.10": {"ports": [80, 88, 445, 3389], "alive": "tcp",
                        "banners": {}, "net": "10.99.0.0/24"},
