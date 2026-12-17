@@ -34,7 +34,7 @@
 
 ```bash
 python cybercensus.py --intranet --yes                              # 自动扫主网卡网段
-python cybercensus.py --intranet --yes --intranet-net 10.0.0.0/16 --intranet-net 172.20.5.0/24
+python cybercensus.py --intranet --yes --intranet-net 10.0.0.0/16 --intranet-net 10.0.0.0/24
                                                                      # 指定任意/多层网段（上限 65536 IP）
 ```
 
