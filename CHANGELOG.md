@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本（`主版本.次版本.修订号`）。
 
+## [0.25.1] - 2026-12-17
+
+### 修复：内网模式首跑问题（用户实测反馈）
+
+- **GUI 内网模式不再弹「缺少目标」**——内网模式零目标合法（网段来自自动探测/--intranet-net）
+- **修复 NameError**：`_skip_nets0` 作用域错（插进了 scan_intranet_alive 函数却定义在流水线层）——改为 scan_intranet_alive 显式参数 skip_nets/skip_ips
+- **CLI 补回 `--intranet-skip` / `--intranet-dirs` 参数**（上版补丁步骤遗漏导致 unrecognized arguments）
+- **Web 一键更新修复**：`urllib` 未导入导致「一键更新」报 name 'urllib' is not defined——webapp.py 顶部补 import
+- GUI 内网页新增**禁扫清单输入框**（批量不能碰的 IP/IP:端口/CIDR）
+- 内网/外网**分成两个页面切换**（顶部分段按钮「🌐 外网测绘 / 🖥 内网测绘」）：外网页 7 张模式卡+自定义勾选面板（滑轮滚动+按宽度自适应列数）；内网页独立面板（网段输入/自动探测/敏感路径/目录开关/禁扫清单）——不再混在一张模式卡行里
+- git 对 github.com 的代理配置固化到仓库本地配置
+
 ## [0.25.0] - 2026-12-17
 
 ### 新增：内网模式（断网环境资产发现，GUI/Web/CLI 三端）
