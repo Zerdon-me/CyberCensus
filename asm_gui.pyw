@@ -1370,8 +1370,11 @@ class App(ctk.CTk):
         self._main = m
 
         # ---- 主内容整页滑轮（底部内容小屏可见） ----
-        m = ctk.CTkScrollableFrame(m, corner_radius=0,
-                                   fg_color="transparent")
+        # 结果区（tabview）与底部按钮挂在外层固定容器 self._main——
+        # 放进滚动容器会被日志框撑爆（点开始后 tabview 区域变成一大块空白）
+        self._main_fixed = m
+        m = self._main_scroll = ctk.CTkScrollableFrame(
+            m, corner_radius=0, fg_color="transparent")
         m.pack(fill="both", expand=True)
 
         # ---- 目标卡片 ----
@@ -1685,7 +1688,8 @@ class App(ctk.CTk):
 
         # ---- 结果区：资产列表 / 运行日志 ----
         self.tabview = ctk.CTkTabview(
-            m, height=190, corner_radius=10, command=self._on_tab_change,
+            self._main_fixed, height=190, corner_radius=10,
+            command=self._on_tab_change,
             fg_color=CARD, segmented_button_fg_color=PANEL,
             segmented_button_selected_color=ACCENT,
             segmented_button_selected_hover_color=ACCENT_HOVER)
@@ -1839,7 +1843,7 @@ class App(ctk.CTk):
         self.tabview.set(tr("运行日志"))
 
         # ---- 底部操作（先 pack 到底部，保证标签页不会把它挤掉） ----
-        frm_done = ctk.CTkFrame(m, fg_color="transparent")
+        frm_done = ctk.CTkFrame(self._main_fixed, fg_color="transparent")
         frm_done.pack(side="bottom", fill="x", pady=(8, 0), before=self.tabview)
         self.btn_report = ctk.CTkButton(
             frm_done, text=tr("⬇  生成报告…"), width=150, height=38, corner_radius=8,

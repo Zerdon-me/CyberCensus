@@ -75,6 +75,7 @@ class ScanJob(object):
 
 JOB = ScanJob()
 JOB_LOCK = threading.Lock()
+_ASSETS_EVAL_LOCK = threading.Lock()   # /api/assets 现场分级的静默互斥
 
 
 def _start_scan(payload):
@@ -358,12 +359,19 @@ class Handler(BaseHTTPRequestHandler):
             cache = getattr(JOB, "_assets_cache", None)
             if cache and now - cache[0] < 5:
                 return self._json(200, {"assets": cache[1]})
-            # 现场分级一次，让界面能边扫边看
-            try:
-                eng._merge_placeholders()
-                eng.evaluate()
-            except Exception:
-                pass
+            # 现场分级一次，让界面能边扫边看。
+            # 静默：evaluate() 内部的「阶段4」等日志不该跟着 2 秒轮询刷屏。
+            # 加锁防并发：静默窗口若与扫描线程日志交错，会互吞日志
+            with _ASSETS_EVAL_LOCK:
+                _hook = cc.LOG_HOOK
+                cc.LOG_HOOK = None
+                try:
+                    eng._merge_placeholders()
+                    eng.evaluate()
+                except Exception:
+                    pass
+                finally:
+                    cc.LOG_HOOK = _hook
             rows = []
             for a in eng.assets.values():
                 rows.append({
