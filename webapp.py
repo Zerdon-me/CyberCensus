@@ -98,16 +98,20 @@ def _start_scan(payload):
     for i in (payload.get("ip") or "").split(","):
         if i.strip():
             ips.add(i.strip())
-    if not (names or domains or ips):
+    if not (names or domains or ips or payload.get("nets")) \
+            and payload.get("mode") != "intranet":
         return False, "缺少目标：target / name / domain / ip 至少一项"
     if len(names) + len(domains) + len(ips) > MAX_TARGETS:
         return False, "目标过多（上限 %d 个），分批扫描" % MAX_TARGETS
 
     mode = payload.get("mode") or "standard"
     if mode not in ("passive", "standard", "verify", "active",
-                    "targeted", "custom"):
+                    "targeted", "custom", "intranet"):
         return False, ("mode 必须是 passive/standard/verify/active/"
-                       "targeted/custom")
+                       "targeted/custom/intranet")
+    intranet = (mode == "intranet")
+    intranet_nets = [str(x).strip() for x in (payload.get("nets") or [])
+                     if str(x).strip()]
     # 自定义模式：阶段白名单（勾哪些跑哪些）
     phases = [str(p).strip() for p in (payload.get("phases") or [])
               if str(p).strip()]
@@ -120,7 +124,8 @@ def _start_scan(payload):
                        "verify" if "verify" in phases else "standard")
     else:
         mode_engine = mode
-    needs_auth = (mode_engine in ("active", "verify")) or mode == "targeted"
+    needs_auth = ((mode_engine in ("active", "verify"))
+                  or mode in ("targeted", "intranet"))
     if needs_auth and not payload.get("authorized"):
         return False, "主动/定向/含主动类自定义需确认已获书面授权（authorized: true）"
 
@@ -128,7 +133,11 @@ def _start_scan(payload):
                          threads=int(payload.get("threads") or 20),
                          out=payload.get("out") or "cybercensus_out",
                          targeted=(mode == "targeted"),
-                         phases=(phases if mode == "custom" else None))
+                         phases=(phases if mode == "custom" else None),
+                         intranet=intranet,
+                         intranet_auto=bool(payload.get("auto_nets", True))
+                         if intranet else True,
+                         intranet_nets=intranet_nets)
     args.udp = bool(payload.get("udp"))   # build_args 已含 active 约束
     if mode == "custom":
         # 勾选项与底层开关对齐：勾=开，不勾=关
@@ -264,7 +273,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, fmt, *args):   # 静默默认访问日志
-        pass
+        try:
+            with open("packaging/_webit_log.txt", "a", encoding="utf-8") as _f:
+                _f.write("[srv] %s\n" % (fmt % args))
+        except Exception:
+            pass
 
     # ---- 路由 ----
     def do_GET(self):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-asm_gui.pyw —— 互联网暴露面测绘工具 图形界面（现代深色主题）
+asm_gui.pyw —— 暴露面测绘工具 图形界面（现代深色主题）
 
 依赖：customtkinter（双击 启动界面.bat 会自动安装，或手动 pip install customtkinter）
 
@@ -58,7 +58,7 @@ except ImportError:
 
 from tkinter import messagebox, filedialog, Menu, PhotoImage  # noqa: E402
 
-APP_TITLE = "CyberCensus v%s · 互联网暴露面测绘工具" % cybercensus.__version__
+APP_TITLE = "CyberCensus v%s · 暴露面测绘工具" % cybercensus.__version__
 
 # ---------------------------------------------------------------------------
 # i18n：中英双语。tr("key") 取当前语言文案；缺 key 回退中文。
@@ -135,6 +135,20 @@ I18N = {
         "历史URL归档(Wayback)": "Wayback archive",
         "ASN网段资产": "ASN netblock assets",
         "外部工具联动(subfinder子域名等)": "External tools (subfinder etc.)",
+        "内网": "Intranet", "内网资产": "Intranet Assets",
+        "断网环境专用：本机网卡网段自动探测 + 存活/服务/域控识别 + NetBIOS/PTR/内网DNS主机名——全程不访问外网":
+            "Offline intranet: auto-detect local subnets + alive/service/DC "
+            "discovery + NetBIOS/PTR/DNS names — never touches the internet",
+        "内网离线资产发现 · 零外网": "Intranet discovery · zero internet",
+        "存活扫描": "Alive scan", "服务识别": "Service ID", "域控发现": "DC discovery",
+        "// INTRANET  ·  内网资产（发现即登记，不参与外网证据分级）":
+            "// INTRANET  ·  intranet assets (discover = register)",
+        "自动探测本机网卡网段": "Auto-detect local subnets",
+        "✓ 内网模式：本机网卡网段自动探测 + 存活/服务/域控识别 + 主机名枚举，全程不访问外网；目标框可填 CIDR 精确指定网段（如 10.0.0.0/24）":
+            "✓ Intranet: local subnets + alive/service/DC + names, no internet; "
+            "CIDRs in the target box (e.g. 10.0.0.0/24)",
+        "// INTRANET  ·  内网资产 %d 条（发现即登记，不参与外网证据分级）":
+            "// INTRANET  ·  %d intranet assets",
         "端口扫描": "Port scan",
         "疑似资产存活复核": "Verify suspects",
         "HTTP存活探测": "HTTP alive probe",
@@ -153,7 +167,7 @@ I18N = {
         "配置平台 Key…": "Configure API Keys…",
         "关于 / 使用条款": "About / Terms",
         "检查 / 更新增强引擎": "Check / Update Engines",
-        "互联网暴露面测绘  //  ATTACK SURFACE INTELLIGENCE":
+        "暴露面测绘  //  ATTACK SURFACE INTELLIGENCE":
             "Internet Exposure Mapping  //  ATTACK SURFACE INTELLIGENCE",
         "● 未配 Key 也可运行：8 个本地被动源":
             "● Works without API keys: 8 passive sources",
@@ -316,7 +330,7 @@ I18N = {
             "I have read and agree to TERMS.md and will only use it on authorized targets",
         "阅读完整条款": "Read Full Terms", "退出": "Exit",
         "同意并继续": "Agree & Continue",
-        "互联网暴露面测绘工具 · v%s": "Internet Exposure Mapper · v%s",
+        "暴露面测绘工具 · v%s": "Internet Exposure Mapper · v%s",
         "许可证：Apache-2.0": "License: Apache-2.0",
         "仅限自有资产或已获明确书面授权的目标使用。":
             "Own assets or explicitly authorized targets only.",
@@ -440,8 +454,8 @@ TERMS_ACCEPTED = os.path.join(BASE_DIR, ".terms_accepted")
 # 界面模式选项 -> 流水线模式
 MODE_MAP = {"被动": "passive", "标准": "standard", "复核": "verify",
             "主动": "active", "筛选器": "scope", "定向": "targeted",
-            "自定义": "custom"}
-MODE_ORDER = ["被动", "标准", "复核", "主动", "筛选器", "定向", "自定义"]
+            "自定义": "custom", "内网": "intranet"}
+MODE_ORDER = ["被动", "标准", "复核", "主动", "筛选器", "定向", "自定义", "内网"]
 
 
 def _mode_labels():
@@ -455,6 +469,7 @@ MODE_HINTS = {
     "筛选器": "提供资产清单 → 自动判定每条是否属于目标（零触碰）；判定基准取上方目标输入",
     "定向": "只测上方输入的 IP/域名（端口+Web+敏感路径），不做子域名/资产发现——范围已由客户提供",
     "自定义": "逐项勾选要跑的功能（不勾的不跑）；只勾测试类=只测给定范围资产",
+    "内网": "断网环境专用：本机网卡网段自动探测 + 存活/服务/域控识别 + NetBIOS/PTR/内网DNS主机名——全程不访问外网",
 }
 
 # 自定义模式：全部功能点勾选项（与引擎 PHASE_LABELS 同名一一对应）
@@ -500,6 +515,8 @@ MODE_META = {
              ["范围直扫", "端口扫描", "敏感路径"]),
     "自定义": ("CUSTOM", "#56d364", "#7ee787", "功能点逐项勾选 · 自己拼流水线",
                ["逐项勾选", "自由组合", "高级玩家"]),
+    "内网": ("INTRANET", "#b48cff", "#cda9ff", "内网离线资产发现 · 零外网",
+             ["存活扫描", "服务识别", "域控发现"]),
 }
 # 能力矩阵：模式 -> [(能力, 是否启用), ...]
 MODE_CAPS = {
@@ -517,6 +534,8 @@ MODE_CAPS = {
              ("wafw00f", True), ("端口扫描", True), ("nuclei", False)],
     "自定义": [("被动源", True), ("subfinder", True), ("httpx", True),
                ("wafw00f", True), ("端口扫描", True), ("nuclei", True)],
+    "内网": [("被动源", False), ("subfinder", False), ("httpx", False),
+             ("wafw00f", False), ("端口扫描", True), ("nuclei", False)],
 }
 
 PLATFORM_LABELS = [
@@ -926,7 +945,7 @@ class App(ctk.CTk):
         lbl_logo.grid(row=0, column=0, rowspan=2, padx=(18, 10), pady=(8, 6))
         ctk.CTkLabel(bar, text="CYBERCENSUS", font=self.f_brand, text_color=TEXT
                      ).grid(row=0, column=1, sticky="sw", pady=(12, 0))
-        ctk.CTkLabel(bar, text=tr("互联网暴露面测绘  //  ATTACK SURFACE INTELLIGENCE"),
+        ctk.CTkLabel(bar, text=tr("暴露面测绘  //  ATTACK SURFACE INTELLIGENCE"),
                      text_color=GRAY, font=self.f_mono_sm
                      ).grid(row=1, column=1, sticky="nw", pady=(0, 12))
 
@@ -1427,51 +1446,59 @@ class App(ctk.CTk):
                                             text_color=GRAY, anchor="w")
         self.lbl_matrix_note.pack(fill="x", padx=14, pady=(0, 6))
 
-        # ---- 自定义模式：功能点逐项勾选面板（仅自定义模式显示；可滚动防溢出）----
-        self.frm_phases = ctk.CTkScrollableFrame(
-            m, height=200, corner_radius=8, fg_color=CARD,
-            border_width=1, border_color=STROKE)
-        # 顶行：标题 + 快捷操作
-        ph_top = ctk.CTkFrame(self.frm_phases, fg_color="transparent")
-        ph_top.pack(fill="x", padx=14, pady=(7, 0))
+        # ---- 自定义模式：功能点逐项勾选面板（仅自定义模式显示）----
+        # 注意：不用 CTkScrollableFrame——其 canvas 宽度绑定在 pack(fill="x")
+        # 下有已知 bug（内容画到可视区外，面板显示空白）。20 项用 3 行网格
+        # 放得下，不需要内层滚动。
+        self.frm_phases = ctk.CTkFrame(m, corner_radius=8, fg_color=CARD,
+                                       border_width=1, border_color=STROKE)
+        # 顶行：标题 + 快捷操作（grid，第 0 行）
+        self.frm_phases.grid_rowconfigure(0, weight=0)
         self.lbl_phases = ctk.CTkLabel(
-            ph_top, text=tr("// PHASES  ·  自定义功能点（勾=跑，不勾=跳过）"),
+            self.frm_phases, text=tr("// PHASES  ·  自定义功能点（勾=跑，不勾=跳过）"),
             font=self.f_mono_sm, text_color=GRAY, anchor="w")
-        self.lbl_phases.pack(side="left")
-        for txt, fn in (("全选", self._phases_all), ("全不选", self._phases_none),
-                        ("反选", self._phases_invert),
-                        ("仅测试类", self._phases_testing)):
-            ctk.CTkButton(ph_top, text=tr(txt), width=64, height=22,
+        self.lbl_phases.grid(row=0, column=0, columnspan=5, sticky="w",
+                             padx=(14, 0), pady=(7, 0))
+        for ci, (txt, fn) in enumerate((("全选", self._phases_all),
+                                        ("全不选", self._phases_none),
+                                        ("反选", self._phases_invert),
+                                        ("仅测试类", self._phases_testing))):
+            ctk.CTkButton(self.frm_phases, text=tr(txt), width=64, height=22,
                           corner_radius=6, font=self.f_mono_sm,
                           fg_color=CARD_HI, text_color=TEXT,
                           hover_color=STROKE,
-                          command=fn).pack(side="right", padx=(6, 0))
-        # 两行勾选：发现类 / 测试类
+                          command=fn).grid(row=0, column=6 + ci, sticky="e",
+                                           padx=(2 if ci else 6, 8 if ci == 3 else 2),
+                                           pady=(7, 0))
+        # 勾选项网格布局：组标题占整行，功能点每行 10 个（宽屏）——不用
+        # 内层滚动，面板高度随行数固定，规避 CTkScrollableFrame 宽度 bug
         self.var_phases = {}
-        row1 = ctk.CTkFrame(self.frm_phases, fg_color="transparent")
-        row1.pack(fill="x", padx=14, pady=(2, 0))
-        row2 = ctk.CTkFrame(self.frm_phases, fg_color="transparent")
-        row2.pack(fill="x", padx=14, pady=(0, 6))
-        self._phase_rows = [row1, row2]
-        self._phase_group_lbls = []
-        for gi, (gname, items) in enumerate((
-                (tr("资产发现（会扩张范围）"), PHASE_ITEMS[:12]),
-                (tr("测试执行（只碰已知资产）"), PHASE_ITEMS[12:]))):
-            glbl = ctk.CTkLabel(
-                (row1 if gi == 0 else row2), width=150, anchor="w",
-                text=("// " + gname), font=self.f_mono_sm, text_color=ORANGE)
-            glbl.pack(side="left", padx=(0, 6))
-            self._phase_group_lbls.append(glbl)
+        for col in range(10):
+            self.frm_phases.grid_columnconfigure(col, weight=1, uniform="ph")
+        gpos = 1   # 行游标（0 行留给顶行标题已在上方）
+        gi = 0
+        for gname, items in ((tr("资产发现（会扩张范围）"), PHASE_ITEMS[:12]),
+                             (tr("测试执行（只碰已知资产）"), PHASE_ITEMS[12:])):
+            glbl = ctk.CTkLabel(self.frm_phases, anchor="w",
+                                text=("// " + gname), font=self.f_mono_sm,
+                                text_color=ORANGE)
+            glbl.grid(row=gpos, column=0, columnspan=10, sticky="ew",
+                      padx=(14, 14), pady=(6, 0))
+            gpos += 1
+            gi = 0
             for key, label in items:
                 v = ctk.BooleanVar(value=False)
                 cb = ctk.CTkCheckBox(
-                    (row1 if gi == 0 else row2), text=tr(label),
-                    variable=v, font=self.f_mono_sm,
-                    command=self._phases_refresh_auth,
+                    self.frm_phases, text=tr(label), variable=v,
+                    font=self.f_mono_sm, command=self._phases_refresh_auth,
                     checkbox_width=15, checkbox_height=15,
                     border_width=1, fg_color=ACCENT, hover_color=ACCENT_HOVER)
-                cb.pack(side="left", padx=(0, 9))
-                self.var_phases[key] = v
+                cb.grid(row=gpos, column=gi % 10, sticky="w",
+                        padx=(14 if gi % 10 == 0 else 2, 2), pady=1)
+                gi += 1
+                if gi % 10 == 0:
+                    gpos += 1
+            gpos += 1
 
         self.var_auth = ctk.BooleanVar(value=False)
         self.sw_auth = ctk.CTkSwitch(
@@ -1556,8 +1583,41 @@ class App(ctk.CTk):
         tab_apps = self.tabview.add(tr("APP 应用"))
         tab_log = self.tabview.add(tr("运行日志"))
         tab_cruise = self.tabview.add(tr("定时巡航"))
+        tab_intranet = self.tabview.add(tr("内网资产"))
+
 
         import tkinter.ttk as ttk
+        # 内网专属视图：与外网资产确认/筛选完全分开——内网语义是
+        # "网段内发现即资产"，不需要人工改判与证据筛选
+        itop = ctk.CTkFrame(tab_intranet, fg_color="transparent")
+        itop.pack(fill="x", padx=8, pady=(4, 2))
+        self.lbl_intranet = ctk.CTkLabel(
+            itop, text=tr("// INTRANET  ·  内网资产（发现即登记，不参与外网证据分级）"),
+            font=self.f_mono_sm, text_color=ACCENT, anchor="w")
+        self.lbl_intranet.pack(side="left")
+        self.var_intranet_auto = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(itop, text=tr("自动探测本机网卡网段"),
+                      variable=self.var_intranet_auto,
+                      progress_color=ACCENT).pack(side="right")
+        ctk.CTkLabel(tab_intranet, text=tr(
+            "网段来源：--ip 指定 CIDR（可多个）+ 本机网卡；全程不访问外网。"
+            "域控/AD 端口只标记不攻击；SMB 只登记不做凭据尝试。"),
+            font=self.f_mono_sm, text_color=GRAY, anchor="w"
+            ).pack(fill="x", padx=8)
+        cols_it = (tr("IP/主机"), tr("端口"), tr("服务"), tr("主机名"), tr("说明"))
+        widths_it = (170, 70, 130, 150, 320)
+        self.tree_intranet = ttk.Treeview(
+            tab_intranet, columns=cols_it, show="headings", selectmode="browse")
+        for c, w in zip(cols_it, widths_it):
+            self.tree_intranet.heading(c, text=c)
+            self.tree_intranet.column(c, width=w, anchor="w")
+        vsb_it = ttk.Scrollbar(tab_intranet, orient="vertical",
+                               command=self.tree_intranet.yview)
+        self.tree_intranet.configure(yscrollcommand=vsb_it.set)
+        self.tree_intranet.pack(fill="both", expand=True,
+                                padx=(8, 0), pady=(4, 0))
+        vsb_it.pack(side="right", fill="y")
+        self._intranet_rows = []
         self.lbl_filter = ctk.CTkLabel(
             tab_assets, text=tr("点击上方卡片筛选；再次点击取消 · 双击资产行可人工复核"),
             font=self.f_mono_sm, text_color=GRAY, anchor="w")
@@ -1954,7 +2014,7 @@ class App(ctk.CTk):
         except Exception:
             pass
         # 授权开关：主动模式必显；自定义勾了主动类能力（端口/复核/探测/敏感路径）也必显
-        need_auth = name == "主动" or (
+        need_auth = name in ("主动", "内网") or (
             name == "自定义" and bool(
                 {"active3", "verify", "probe3", "sensitive"} &
                 set(self._selected_phases())))
@@ -2016,6 +2076,8 @@ class App(ctk.CTk):
         mode = mode or getattr(self, "_mode", "标准")
         if mode == "定向":
             tip = tr("✓ 定向模式：只测上方输入的 IP/域名（端口+Web+敏感路径），不发现新资产；多个目标空格/逗号分隔，支持 1.1.1.1/24 网段")
+        elif mode == "内网":
+            tip = tr("✓ 内网模式：本机网卡网段自动探测 + 存活/服务/域控识别 + 主机名枚举，全程不访问外网；目标框可填 CIDR 精确指定网段（如 10.0.0.0/24）")
         elif mode == "自定义":
             sel = self._selected_phases()
             if not sel:
@@ -3199,7 +3261,7 @@ class App(ctk.CTk):
         win.after(250, lambda: win.grab_set())
         ctk.CTkLabel(win, text="CyberCensus", font=self.f_brand,
                      text_color=TEXT).pack(anchor="w", padx=24, pady=(20, 0))
-        ctk.CTkLabel(win, text=tr("互联网暴露面测绘工具 · v%s")
+        ctk.CTkLabel(win, text=tr("暴露面测绘工具 · v%s")
                      % cybercensus.__version__, font=self.f_body,
                      text_color=ACCENT).pack(anchor="w", padx=24, pady=(0, 10))
         for line in (
@@ -3362,6 +3424,7 @@ class App(ctk.CTk):
             return
         mode = MODE_MAP.get(self._mode, "standard")
         targeted = self._mode == "定向"
+        intranet = self._mode == "内网"
         phases = self._selected_phases() if self._mode == "自定义" else []
         if self._mode == "自定义" and not phases:
             messagebox.showwarning("自定义模式",
@@ -3370,7 +3433,7 @@ class App(ctk.CTk):
         # 自定义勾了主动类能力（端口/复核/轻量探测/敏感路径）→ 同样要授权确认
         custom_active = self._mode == "自定义" and (
             {"active3", "verify", "probe3", "sensitive"} & set(phases))
-        if (mode == "active" or custom_active) and not self.var_auth.get():
+        if (mode == "active" or custom_active or intranet) and not self.var_auth.get():
             messagebox.showwarning("需要授权确认",
                                    "主动扫描会真实访问并扫描目标，请先勾选书面授权确认。")
             return
@@ -3428,6 +3491,8 @@ class App(ctk.CTk):
             udp=self.var_udp.get(),
             targeted=targeted,
             phases=phases,
+            intranet=intranet,
+            intranet_auto=self.var_intranet_auto.get(),
         )
         if self._mode == "自定义":
             # 勾选项与底层开关对齐：勾=开，不勾=关（build_args 只认 mode）
@@ -3693,6 +3758,45 @@ class App(ctk.CTk):
                 text=tr("100%% · 用时 %s") % self._fmt_dur(time.time() - self._scan_start),
                 text_color=GREEN)
         self._last_engine = eng
+        # 内网模式：结果进"内网资产"专属视图（不进外网资产列表/筛选）
+        if getattr(self, "_mode", "") == "内网":
+            try:
+                self.tabview.set(tr("内网资产"))
+                tree = self.tree_intranet
+                for iid in tree.get_children():
+                    tree.delete("")
+                rows = []
+                for a in sorted(eng.assets.values(),
+                                key=lambda x: (x.host, str(x.port or ""))):
+                    ports = ""
+                    svc = ""
+                    hostname = ""
+                    note = ""
+                    if a.scheme == "host" or not a.port:
+                        evs = "; ".join(a.evidence or [])
+                        m = re.search(r"开放端口 ([\d,]+)", evs)
+                        ports = m.group(1) if m else ""
+                        nb = [e.split(":", 1)[1] for e in (a.evidence or [])
+                              if e.startswith("B|NetBIOS名:")]
+                        ptr = [e.split(":", 1)[1] for e in (a.evidence or [])
+                               if e.startswith("B|PTR反查:")]
+                        hostname = nb[0] if nb else (ptr[0] if ptr else "")
+                        if any(e.startswith("W|疑似域控") for e in (a.evidence or [])):
+                            note = "疑似域控/AD"
+                    else:
+                        ports = str(a.port)
+                        svc = (a.tech or "").split(" ")[0] or a.scheme
+                        hostname = a.host if a.scheme and a.host and not re.match(
+                            r"^\d+\.\d+\.\d+\.\d+$", a.host) else ""
+                        note = a.title or ""
+                    rows.append((a.host, ports, svc, hostname, note))
+                for r in rows:
+                    tree.insert("", "end", values=r)
+                self.lbl_intranet.configure(
+                    text=tr("// INTRANET  ·  内网资产 %d 条（发现即登记，不参与外网证据分级）")
+                    % len(rows))
+            except Exception:
+                pass
         counts = {"确认": 0, "疑似": 0, "存疑": 0}
         for a in eng.assets.values():
             counts[a.confidence] = counts.get(a.confidence, 0) + 1

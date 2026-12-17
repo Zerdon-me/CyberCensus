@@ -179,7 +179,14 @@ html[data-theme="dark"] .themebar button.on{color:#051313}
     </div>
     <div class="modes" id="modes"></div>
     <div class="notice">被动=零触碰 · 标准=锚点探测 · 复核=疑似存活复核 · 主动=端口+敏感路径+UDP（需授权） · 筛选器=清单归属分类</div>
-    <div class="notice" id="authline" style="display:none">
+    <div class="notice" id="authline" style="display:none"
+      <div id="netline" style="display:none">
+        <label style="font-size:12px;opacity:.8">内网网段（CIDR，可多个空格分隔，留空=自动探测本机网卡；如 10.0.0.0/16 172.20.5.0/24）</label>
+        <input id="nets" placeholder="10.0.0.0/16 172.20.5.0/24"
+               style="width:100%;margin-top:4px" class="inp">
+        <label style="font-size:12px;opacity:.8;display:block;margin-top:6px">
+          <input type="checkbox" id="autonet" checked> 同时探测本机网卡网段</label>
+      </div>>
       <label style="display:inline;cursor:pointer;font-size:12px;color:var(--text)">
         <input type="checkbox" id="auth" style="width:auto"> 我已获得目标书面授权（主动模式必勾）
       </label>
@@ -253,7 +260,7 @@ html[data-theme="dark"] .themebar button.on{color:#051313}
   <div class="card">
     <div class="cardhead">// ENGINE</div>
     <div class="settingline"><div><div class="k">CyberCensus <span id="ver2"></span></div>
-      <div class="d">被动优先的互联网暴露面测绘——A/B/C 证据分级，误报极低</div></div></div>
+      <div class="d">被动优先的暴露面测绘——A/B/C 证据分级，误报极低</div></div></div>
     <div class="settingline"><div><div class="k">8 个本地被动源</div>
       <div class="d">crt.sh / certspotter / rapiddns / hackertarget / wayback / OTX / urlscan / Anubis——未配 Key 也可运行</div></div></div>
     <div class="settingline"><div><div class="k">多地解析测真实 IP</div>
@@ -300,6 +307,7 @@ const MODES = [
   ["scope","筛选器","清单分类"],
   ["targeted","定向","只测给定资产"],
   ["custom","自定义","逐项勾选"],
+  ["intranet","内网","离线资产发现"],
 ];
 // 自定义模式：全部功能点（勾=跑，不勾=跳过）；与引擎 PHASE_LABELS 一一对应
 const PHASES = [
@@ -322,9 +330,10 @@ document.querySelectorAll(".mode").forEach(el => el.onclick = () => {
   document.querySelectorAll(".mode").forEach(x => x.classList.remove("on"));
   el.classList.add("on"); mode = el.dataset.m;
   document.getElementById("authline").style.display =
-    (mode === "active" || mode === "targeted" ||
+    (mode === "active" || mode === "targeted" || mode === "intranet" ||
      (mode === "custom" && document.querySelector("#phasetest input:checked"))) ? "block" : "none";
   document.getElementById("phaseline").style.display = mode === "custom" ? "block" : "none";
+  document.getElementById("netline").style.display = mode === "intranet" ? "block" : "none";
 });
 document.getElementById("authline").style.display = "none";
 
@@ -450,9 +459,14 @@ document.getElementById("start").onclick = async () => {
   const body = {target: document.getElementById("target").value, mode,
                 threads: +document.getElementById("threads").value,
                 out: document.getElementById("outdir").value.trim() || "cybercensus_out"};
-  if (mode === "active" || mode === "targeted" ||
+  if (mode === "active" || mode === "targeted" || mode === "intranet" ||
       (mode === "custom" && document.querySelector("#phasetest input:checked")))
     body.authorized = document.getElementById("auth").checked;
+  if (mode === "intranet") {
+    const nets = document.getElementById("nets").value.trim();
+    if (nets) body.nets = nets.split(/[\s,;]+/).filter(Boolean);
+    body.auto_nets = document.getElementById("autonet").checked;
+  }
   if (mode === "custom") {
     body.phases = [...document.querySelectorAll("input[data-ph]:checked")]
       .map(b => b.dataset.ph);

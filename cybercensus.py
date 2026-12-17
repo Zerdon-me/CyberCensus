@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-cybercensus.py —— CyberCensus：单位名称 / 域名 / IP 的互联网暴露面测绘工具（低误报版）
+cybercensus.py —— CyberCensus：单位名称 / 域名 / IP 的暴露面测绘工具（低误报版）
 
 设计原则（对应《单位名称暴露面全量测绘方法》）：
   1. 名称/域名/IP 只是入口，真正的"证据锚点"是：
@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.24.4"
+__version__ = "0.25.0"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -3317,6 +3317,18 @@ def _ptr_name(ip, timeout=4):
         return name, timed_out
     except Exception:
         return "", True
+
+
+def ptr_lookup(ip, timeout=3):
+    """单 IP PTR 反查（内网 DNS/网关常保留主机名记录）；失败返回空串。"""
+    try:
+        if HAVE_DNS:
+            name = dns.reversename.from_address(ip)
+            ans = dns.resolver.resolve(name, "PTR", lifetime=timeout)
+            return str(ans[0]).rstrip(".") if ans else ""
+        return socket.gethostbyaddr(ip)[0]
+    except Exception:
+        return ""
 
 
 def dns_reverse_subdomains(domain, timeout=25, limit=200):
@@ -8013,7 +8025,7 @@ class Engine(object):
 
     def _report(self, rows, groups, ts, baseline_diff=None):
         L = []
-        L.append("# CyberCensus 互联网暴露面测绘报告\n")
+        L.append("# CyberCensus 暴露面测绘报告\n")
         L.append("- 生成时间：%s" % ts)
 
         # ---- 新手导读：三份清单怎么用 ----
@@ -9365,7 +9377,7 @@ def top_ports(n):
 
 def build_parser():
     p = argparse.ArgumentParser(
-        description="单位名称 / 域名 / IP 的互联网暴露面测绘工具（默认被动，主动需 --active）",
+        description="单位名称 / 域名 / IP 的暴露面测绘工具（默认被动，主动需 --active）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""示例:
   python cybercensus.py -n "某市某机关单位" -d xx.gov.cn
@@ -9458,6 +9470,16 @@ def build_parser():
                    help="不做 robots.txt / sitemap.xml 路径线索采集")
     p.add_argument("--path-limit", type=int, default=30, dest="path_limit",
                    help="路径线索采集最多覆盖多少个 Web 资产（默认30）")
+    p.add_argument("--intranet", action="store_true", dest="intranet",
+                   help="内网模式：断网环境用——本机网卡网段自动探测 + 存活扫描 + NetBIOS/PTR/内网DNS主机名枚举 + 端口服务识别，全程不访问外网（主动行为需授权）")
+    p.add_argument("--intranet-ports", default="", dest="intranet_ports", metavar="LIST",
+                   help="内网模式自定义端口列表（逗号分隔，默认常见内网服务端口 50 个）")
+    p.add_argument("--intranet-net", action="append", default=[], dest="intranet_nets",
+                   metavar="CIDR",
+                   help="内网模式扫描网段（可多次/跨网段）：--intranet-net 10.0.0.0/16 --intranet-net 172.20.5.0/24——"
+                        "堡垒机/内网服务器视角扫非本机网段用；上限 65536 IP。不指定则自动探测本机网卡网段")
+    p.add_argument("--no-intranet-auto", action="store_true", dest="intranet_auto_false",
+                   help="内网模式不自动探测本机网卡网段（只用 --ip 指定的网段）")
     p.add_argument("--yes", action="store_true", help="跳过主动扫描的授权确认")
     p.add_argument("--targeted", action="store_true", dest="targeted",
                    help="定向扫描：只测给定 IP/域名（端口+Web+敏感路径），跳过子域名收集与资产发现——资产范围已由客户提供时用")
@@ -9530,6 +9552,839 @@ PHASE_LABELS = {
     "packages": "包分析", "js": "JS挖掘"}
 
 
+# ----------------------------------------------------------------------------
+# 内网资产发现（离线模式：全程不访问外网，--intranet）
+# 适用：客户内网/隔离网段的授权资产测绘。主动行为需授权确认。
+# ----------------------------------------------------------------------------
+INTRANET_HOST_WORDS = (
+    "web", "www", "oa", "mail", "db", "mysql", "sql", "mssql", "oracle",
+    "redis", "mongo", "ftp", "sftp", "vpn", "git", "gitlab", "svn",
+    "jenkins", "jira", "nas", "file", "smb", "fs", "esxi", "vcenter",
+    "vm", "test", "dev", "uat", "api", "app", "portal", "gw", "gateway",
+    "proxy", "nginx", "k8s", "docker", "rancher", "grafana", "prometheus",
+    "zabbix", "elk", "log", "nexus", "harbor", "sonar", "ad", "dc",
+    "ldap", "dns", "dhcp", "print", "prn", "cam", "nvr", "iot", "hr",
+    "fin", "crm", "erp", "sso", "id", "auth", "backup", "bak", "monitor",
+    "cloud", "cms", "img", "static", "cdn", "cache", "mq", "rabbitmq",
+    "kafka", "tomcat", "java", "php", "node", "win", "linux", "pc",
+)
+
+# 内网常见服务端口（区别于公网 TOP100：数据库/虚拟化/运维面占比高）
+INTRANET_PORTS = (
+    21, 22, 80, 88, 135, 139, 389, 443, 445, 636, 873, 1080, 1433,
+    1521, 2049, 3268,
+    2181, 2375, 2376, 3000, 3128, 3306, 3389, 3690, 4444, 5000, 5432,
+    5555, 5601, 5900, 5984, 5985, 6379, 7001, 7002, 8000, 8008, 8009,
+    8080, 8081, 8443, 8848, 8899, 9000, 9001, 9090, 9200, 9300, 9999,
+    11211, 27017, 28017, 50070,
+)
+
+# 内网 web 端口集：叠加内网常见运维/中间件端口（与外网 WEB_PORTS 区分）
+IT_WEB_PORTS = WEB_PORTS | {8009, 8848, 8899, 9200, 5601, 28017}
+
+# 端口 → 服务名（fscan 风格识别表；banner 为空时的兜底标识）
+PORT_SERVICE = {
+    21: "FTP", 22: "SSH", 23: "Telnet", 135: "RPC", 139: "NetBIOS",
+    445: "SMB", 873: "Rsync", 1080: "SOCKS", 1433: "MSSQL",
+    1521: "Oracle", 2049: "NFS", 2181: "ZooKeeper", 2375: "Docker-API",
+    2376: "Docker-TLS", 3128: "Squid", 3306: "MySQL", 3389: "RDP",
+    3690: "SVN", 4444: "unknown", 5000: "HTTP?", 5432: "PostgreSQL",
+    5555: "Android-ADB", 5601: "Kibana", 5900: "VNC", 5984: "WinRM?",
+    5985: "WinRM", 6379: "Redis", 7001: "WebLogic", 7002: "WebLogic?",
+    8848: "Nacos", 9200: "Elasticsearch", 9300: "ES-Cluster",
+    11211: "Memcached", 27017: "MongoDB", 50070: "Hadoop-NameNode",
+}
+
+# AD 域控特征端口：开放即标记"疑似域控"（fscan 的域发现思路，只标记不攻击）
+DC_PORTS = {88, 389, 636, 3268}
+
+
+def _plen_to_mask(plen):
+    """前缀长度 → 点分掩码。"""
+    m = (0xffffffff << (32 - plen)) & 0xffffffff
+    return "%d.%d.%d.%d" % ((m >> 24) & 255, (m >> 16) & 255,
+                            (m >> 8) & 255, m & 255)
+
+
+def detect_local_networks():
+    """解析本机网卡 IPv4/掩码 → 内网 CIDR 列表（排除环回/链路本地）。
+
+    中文/英文 Windows 的 ipconfig 都兼容；Linux 用 ip -4 -o addr。
+    虚拟网卡（VMware/WSL 的 172.x 等）也会列出——是否扫描由调用方决定。
+    """
+    nets = []
+    try:
+        if sys.platform.startswith("win"):
+            out = subprocess.run(["ipconfig"], capture_output=True,
+                                 timeout=10, text=True,
+                                 errors="replace").stdout or ""
+            ips = re.findall(r"IPv4[^\r\n]*?(\d+\.\d+\.\d+\.\d+)", out)
+            masks = re.findall(r"(?:Subnet Mask|子网掩码)[^\d]*(\d+\.\d+\.\d+\.\d+)", out)
+        else:
+            out = subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True,
+                                 timeout=10, text=True,
+                                 errors="replace").stdout or ""
+            ips, masks = [], []
+            for line in out.splitlines():
+                m = re.match(r"\d+:\s*\S+\s+inet\s+(\d+\.\d+\.\d+\.\d+)/(\d+)", line)
+                if m:
+                    ips.append(m.group(1))
+                    masks.append(_plen_to_mask(int(m.group(2))))
+        for ip, mask in zip(ips, masks):
+            try:
+                net = ipaddress.ip_network("%s/%s" % (ip, mask), strict=False)
+            except ValueError:
+                continue
+            if (net.network_address.is_loopback
+                    or net.prefixlen < 8 or net.prefixlen >= 31):
+                continue
+            cidr = str(net)
+            if cidr not in nets:
+                nets.append(cidr)
+    except Exception:
+        pass
+    return nets
+
+
+def detect_primary_network():
+    """默认网关所在网段（主网卡）——自动探测的授权默认边界。
+
+    返回 (cidr, 本机IP) 或 ("", "")。多网卡/虚拟网卡环境里，非主网卡
+    网段可能是别的业务/宿主网络，不进默认扫描范围（用户显式指定才扫）。
+    """
+    try:
+        if sys.platform.startswith("win"):
+            out = subprocess.run(["ipconfig"], capture_output=True,
+                                 timeout=10, text=True,
+                                 errors="replace").stdout or ""
+            # 中文/英文输出里"默认网关"行跟随在网卡块内；逐块解析：
+            # 按"网卡适配器"分块，块内有 IPv4+默认网关 才是主候选
+            blocks = re.split(r"\n\s*\n", out)
+            cands = []
+            for b in blocks:
+                ip = re.search(r"IPv4[^\r\n]*?(\d+\.\d+\.\d+\.\d+)", b)
+                gw = re.search(r"(?:Default Gateway|默认网关)[^\d]*"
+                               r"(\d+\.\d+\.\d+\.\d+)", b)
+                mask = re.search(r"(?:Subnet Mask|子网掩码)[^\d]*"
+                                 r"(\d+\.\d+\.\d+\.\d+)", b)
+                if ip and gw and mask:
+                    cands.append((str(ipaddress.ip_network(
+                        "%s/%s" % (ip.group(1), mask.group(1)),
+                        strict=False)), ip.group(1)))
+            if cands:
+                return cands[0]
+        else:
+            out = subprocess.run(["ip", "route"], capture_output=True,
+                                 timeout=8, text=True,
+                                 errors="replace").stdout or ""
+            m = re.search(r"default via (\d+\.\d+\.\d+\.\d+) dev (\S+)", out)
+            if m:
+                dev = m.group(2)
+                out2 = subprocess.run(["ip", "-4", "-o", "addr", "show", dev],
+                                      capture_output=True, timeout=8,
+                                      text=True, errors="replace").stdout or ""
+                mm = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/(\d+)", out2)
+                if mm:
+                    cidr = str(ipaddress.ip_network(
+                        "%s/%s" % (mm.group(1), mm.group(2)), strict=False))
+                    return cidr, mm.group(1)
+    except Exception:
+        pass
+    return "", ""
+
+
+def detect_route_networks():
+    """路由表里全部已知 IPv4 网段（多层内网的线索）——只列提示，不自动扫。
+
+    Windows route print 的"活动路由"/Linux ip route 的非默认路由。
+    排除环回/组播/链路本地/默认路由。
+    """
+    nets = []
+    try:
+        if sys.platform.startswith("win"):
+            out = subprocess.run(["route", "print", "-4"], capture_output=True,
+                                 timeout=10, text=True,
+                                 errors="replace").stdout or ""
+            seen = set()
+            for line in out.splitlines():
+                m = re.match(r"\s*(\d+\.\d+\.\d+\.\d+)\s+"
+                             r"(\d+\.\d+\.\d+\.\d+)\s+", line)
+                if not m:
+                    continue
+                dst, mask = m.group(1), m.group(2)
+                if dst in ("127.0.0.0", "224.0.0.0", "255.255.255.255"):
+                    continue
+                try:
+                    net = ipaddress.ip_network("%s/%s" % (dst, mask),
+                                               strict=False)
+                except ValueError:
+                    continue
+                if (net.prefixlen < 8 or net.prefixlen >= 31
+                        or str(net) in seen):
+                    continue
+                seen.add(str(net))
+                nets.append(str(net))
+        else:
+            out = subprocess.run(["ip", "route"], capture_output=True,
+                                 timeout=8, text=True,
+                                 errors="replace").stdout or ""
+            for line in out.splitlines():
+                m = re.match(r"(\d+\.\d+\.\d+\.\d+)/(\d+)"
+                             r"(?: via \S+)? dev ", line)
+                if m and int(m.group(2)) >= 8 and int(m.group(2)) < 31:
+                    net = ipaddress.ip_network("%s/%s" % (m.group(1),
+                                                          m.group(2)),
+                                               strict=False)
+                    if str(net) not in nets:
+                        nets.append(str(net))
+    except Exception:
+        pass
+    return nets
+
+
+def detect_dns_suffix():
+    """本机主 DNS 后缀（内网域名，如 corp.local）：Windows 用 ipconfig /all。"""
+    try:
+        if sys.platform.startswith("win"):
+            out = subprocess.run(["ipconfig", "/all"], capture_output=True,
+                                 timeout=10, text=True,
+                                 errors="replace").stdout or ""
+            m = re.search(r"(?:Primary Dns Suffix|主 DNS 后缀)\s*[:：]\s*(\S+)", out)
+            if m:
+                return m.group(1).strip().rstrip(".").lower()
+        else:
+            out = subprocess.run(["hostname", "-d"], capture_output=True,
+                                 timeout=5, text=True,
+                                 errors="replace").stdout or ""
+            suf = out.strip().rstrip(".").lower()
+            if suf and "." in suf:
+                return suf
+    except Exception:
+        pass
+    return ""
+
+
+def ping_alive(ip, timeout=1):
+    """ICMP 存活探测（调系统 ping，跨平台参数封装）。探测失败按不通处理。"""
+    if sys.platform.startswith("win"):
+        cmd = ["ping", "-n", "1", "-w", str(int(timeout * 1000)), ip]
+    else:
+        cmd = ["ping", "-c", "1", "-W", str(int(timeout)), ip]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout + 2,
+                           creationflags=(getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                                          if sys.platform.startswith("win") else 0))
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def netbios_name(ip, timeout=1.2):
+    """NBNS 节点状态查询（UDP 137）：返回 NetBIOS 计算机名（去后缀）或 ""。
+
+    只收 <00> WORKSTATION 类型的名字，过滤域/组名。Windows 主机大概率响应。
+    """
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(timeout)
+        tid = os.urandom(2)
+        encoded = "CK" + "CA" * 15                     # '*' 的 NetBIOS 编码
+        q = (tid + b"\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+             + b"\x20" + encoded.encode("ascii") + b"\x00\x21\x00\x01")
+        s.sendto(q, (ip, 137))
+        data, _ = s.recvfrom(1024)
+        s.close()
+        if len(data) <= 57 or data[:2] != tid:
+            return ""
+        num = data[56]
+        names = []
+        for i in range(min(num, 24)):
+            off = 57 + i * 18
+            if off + 18 > len(data):
+                break
+            raw = data[off:off + 15].decode("ascii", "replace").strip()
+            flags = data[off + 16:off + 18]
+            if raw and raw not in ("IS ", "__MSBROWSE__"):
+                # 0x6000 位是组名标志；只取唯一的机器名（非组名）
+                if not (int.from_bytes(flags, "big") & 0x8000):
+                    names.append(raw)
+        return names[0] if names else ""
+    except Exception:
+        return ""
+
+
+def read_arp_cache():
+    """读本机 ARP 缓存 {(ip, mac)}：Windows arp -a / Linux ip neigh。
+
+    用法：对目标网段发过 TCP 探测包后读缓存——出现在缓存里的 IP 是
+    二层可达（网关禁 ICMP 时比 ping 更强的存活证明）。
+    """
+    out = {}
+    try:
+        if sys.platform.startswith("win"):
+            txt = subprocess.run(["arp", "-a"], capture_output=True,
+                                 timeout=8, text=True,
+                                 errors="replace").stdout or ""
+            for line in txt.splitlines():
+                m = re.match(r"\s*(\d+\.\d+\.\d+\.\d+)\s+([\w-]{11,17})\s", line)
+                if m and m.group(2) not in ("ff-ff-ff-ff-ff-ff", "01-00-5e-00-00-16"):
+                    out[m.group(1)] = m.group(2).replace("-", ":").lower()
+        else:
+            txt = subprocess.run(["ip", "neigh"], capture_output=True,
+                                 timeout=8, text=True,
+                                 errors="replace").stdout or ""
+            for line in txt.splitlines():
+                m = re.match(r"(\d+\.\d+\.\d+\.\d+)\s+\S+\s+(\S+)\s+(\S+)", line)
+                if m and m.group(3).startswith("lladdr"):
+                    mac = m.group(3)[7:].split("/", 1)[0]
+                    out[m.group(1)] = mac.lower()
+    except Exception:
+        pass
+    return out
+
+
+def mdns_listen(seconds=3.5):
+    """监听 mDNS 组播（224.0.0.251:5353）+ 主动查询，收集 .local 主机名。
+
+    Mac/打印机/IoT/部分 Windows 零配置网络在 mDNS 里自报家门。
+    返回 [(ip, 主机名.local)]；无组播环境安静返回空。
+    """
+    out = {}
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("", 5353))
+        mreq = socket.inet_aton("224.0.0.251") + socket.inet_aton("0.0.0.0")
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+        try:
+            qname = (b"\x09_services\x07_dns-sd\x04_udp\x05local"
+                     b"\x00\x00\x0c\x00\x01")
+            q = (b"\x00\x2a\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00" + qname)
+            sock.sendto(q, ("224.0.0.251", 5353))
+        except Exception:
+            pass
+        sock.settimeout(0.5)
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                data, addr = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except Exception:
+                break
+            for m in re.finditer(rb"([\x20-\x7e]{3,60}\.local)", data):
+                nm = m.group(1).decode("ascii", "replace").strip(".")
+                if nm and addr[0] not in out:
+                    out[addr[0]] = nm
+    except Exception:
+        pass
+    finally:
+        try:
+            sock.close()
+        except Exception:
+            pass
+    return [(ip, nm) for ip, nm in out.items()]
+
+
+def grab_banner(ip, port, timeout=3):
+    """TCP 连上后收一次 banner（SSH/FTP/Redis/数据库握手包都有标识）。"""
+    try:
+        with socket.create_connection((ip, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            try:
+                return s.recv(256).decode("utf-8", "replace").strip()[:200]
+            except Exception:
+                return ""
+    except Exception:
+        return ""
+
+
+def scan_intranet_alive(nets, ports=INTRANET_PORTS, threads=64, use_ping=True,
+                        progress=None, should_stop=None):
+    """网段存活与服务扫描：TCP 常见端口 + ICMP（可选）。
+
+    返回 {ip: {"ports": [..], "alive": "tcp"/"icmp+tcp"/"icmp", "banners": {}}}
+    ICMP-only 主机也记录（有主机但未开放扫描端口——PTR/DNS 枚举可再补）。
+    """
+    import ipaddress as _ipa
+    targets = []
+    seen = set()
+    for cidr in nets:
+        try:
+            net = _ipa.ip_network(cidr, strict=False)
+        except ValueError:
+            log("网段无效，跳过: %s" % cidr, "!")
+            continue
+        for ip in net.hosts():
+            t = str(ip)
+            if t not in seen:
+                seen.add(t)
+                targets.append(t)
+    if len(targets) > 65536:
+        log("网段展开 %d 个 IP，超过上限 65536——请用更小的 CIDR（如 /24）" % len(targets), "!")
+        targets = targets[:65536]
+    if _skip_nets0 or _skip_ips0:
+        def _not_skipped(t):
+            for cn in _skip_nets0:
+                try:
+                    if ipaddress.ip_address(t) in ipaddress.ip_network(cn, strict=False):
+                        return False
+                except ValueError:
+                    continue
+            return t not in _skip_ips0
+        targets = [t for t in targets if _not_skipped(t)]
+    if skip_nets or skip_ips:
+        def _not_skipped(t):
+            for cn in skip_nets:
+                try:
+                    if ipaddress.ip_address(t) in ipaddress.ip_network(
+                            cn, strict=False):
+                        return False
+                except ValueError:
+                    continue
+            return t not in skip_ips
+        targets = [t for t in targets if _not_skipped(t)]
+    log("内网存活扫描: %d 个 IP × %d 端口%s"
+        % (len(targets), len(ports), " + ICMP" if use_ping else ""), "#")
+
+    result = {}
+    ip2net = {}
+    for cidr in nets:
+        try:
+            _n = ipaddress.ip_network(cidr, strict=False)
+        except ValueError:
+            continue
+        for ip in _n.hosts():
+            ip2net[str(ip)] = cidr
+
+    def _probe(ip):
+        open_ports = [p for p in ports if tcp_open(ip, p, timeout=1.5)]
+        if open_ports:
+            banners = {}
+            for p in open_ports[:6]:
+                if p not in IT_WEB_PORTS and p not in (139,):
+                    b = grab_banner(ip, p)
+                    if b:
+                        banners[p] = b
+            result[ip] = {"ports": open_ports, "alive": "tcp", "banners": banners}
+        elif use_ping:
+            if ping_alive(ip):
+                result[ip] = {"ports": [], "alive": "icmp", "banners": {}}
+
+    with ThreadPoolExecutor(max_workers=max(8, int(threads))) as ex:
+        futs = [ex.submit(_probe, t) for t in targets]
+        done = 0
+        for f in as_completed(futs):
+            done += 1
+            if progress and done % 32 == 0:
+                progress(int(70 * done / max(1, len(futs))),
+                         "内网存活 %d/%d" % (done, len(futs)))
+            if should_stop and should_stop():
+                break
+    # ARP 缓存二次发现：探测包发过后二层可达的邻居必进缓存——
+    # 网关禁 ICMP 且未开扫描端口的主机只有这条路能发现
+    arp = read_arp_cache()
+    n_arp = 0
+    for ip, mac in arp.items():
+        if ip in seen and ip not in result:
+            result[ip] = {"ports": [], "alive": "arp", "banners": {},
+                          "mac": mac}
+            n_arp += 1
+    if n_arp:
+        log("ARP 缓存补发现: %d 台（禁 ICMP 网段的救星）" % n_arp, "+")
+    for ip, info in result.items():
+        if ip in arp and "mac" not in info:
+            info["mac"] = arp[ip]
+        info["net"] = ip2net.get(ip, "")
+    return result
+
+
+def intranet_dns_enum(suffixes, threads=16):
+    """内网 DNS 常见主机名枚举：word + .suffix 的 A 记录解析，返回 [(fqdn, ip)]。"""
+    out = []
+    sufs = [x for x in (suffixes or ()) if x]
+    if not sufs:
+        return out
+    words = list(INTRANET_HOST_WORDS)
+
+    def _probe(word):
+        for suf in sufs:
+            fqdn = "%s.%s" % (word, suf)
+            ips = resolve_a(fqdn, timeout=3)
+            for ip in ips:
+                if not (ipaddress.ip_address(ip).is_private
+                        or ipaddress.ip_address(ip).is_loopback):
+                    continue
+                out.append((fqdn, ip))
+
+    with ThreadPoolExecutor(max_workers=max(4, int(threads))) as ex:
+        list(ex.map(_probe, words))
+    return out
+
+
+def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
+                          should_stop=None):
+    """内网离线流水线：网卡/用户网段 → 存活 → 名称 → 服务 → 台账/报告。
+
+    返回与 run_pipeline 相同的 (engine, files, json_path, md_path) 结构，
+    GUI/Web/报告零改动复用。内网资产证据 A|内网存活 → A≥1 自然确认。
+    """
+    def _stopped():
+        return bool(should_stop and should_stop())
+
+    def progress(pct, text=""):
+        try:
+            cc_progress = PROGRESS_HOOK
+            cc_progress(pct, text)
+        except Exception:
+            pass
+
+    progress(2, "内网模式")
+    log("== 内网模式：全程不访问外网（被动源/测绘平台/搜索引擎全部关闭）==", "#")
+    log("内网扫描属主动行为——请确认已获网段所有者书面授权", "!")
+
+    # 1) 网段来源：--intranet-net 显式网段（可跨网段/含 /16）优先；
+    # --ip 展开的单 IP 归并成 /24；都不给则自动探测本机网卡。
+    # 堡垒机/内网服务器视角：--intranet-net 可以是完全不同的网段
+    nets = list(nets or [])
+    if not nets:
+        for t in (ips or ()):
+            try:
+                cidr = str(ipaddress.ip_network(t + "/24" if "/" not in t else t,
+                                                strict=False))
+                if cidr not in nets:
+                    nets.append(cidr)
+            except ValueError:
+                log("网段无效，跳过: %s" % t, "!")
+    if not nets or getattr(args, "intranet_auto", True):
+        # 范围安全：自动探测只加"默认网关所在主网卡网段"——多网卡/虚拟
+        # 网卡/路由表里的其他业务网段可能是未授权范围，绝不自动扫
+        primary, _ip = detect_primary_network()
+        if primary and primary not in nets:
+            nets.append(primary)
+        log("主网卡网段（默认扫描范围）: %s" % (primary or "未探测到"), "#")
+        # 多层内网线索：路由表里全部已知网段——只列出，用户显式指定才扫
+        route_nets = detect_route_networks()
+        others = [n for n in route_nets if n not in nets]
+        if others:
+            log("发现其他已知网段（默认不扫，--intranet-net 显式指定后才扫）: %s"
+                % "、".join(others[:12]), "!")
+        local_all = detect_local_networks()
+        extra_nic = [n for n in local_all if n not in nets
+                     and n not in others]
+        if extra_nic:
+            log("其他网卡网段（默认不扫）: %s" % "、".join(extra_nic), "!")
+    log("扫描网段: %s" % ("、".join(nets) or "未探测到"), "#")
+    if not nets:
+        log("未获得任何内网网段——用 --ip 1.2.3.0/24 指定，或检查网卡配置", "!")
+        args.yes = True
+        args.formats = args.output_formats
+        empty = Engine(args)
+        return empty, {}, "", ""
+
+    # 1.5) 禁扫清单：不能碰的 IP/IP:端口/CIDR——命中直接跳过不发包
+    skip_ips, skip_ports, skip_nets = set(), set(), []
+    for tok in re.split(r"[,;\s]+", getattr(args, "intranet_skip", "") or ""):
+        tok = tok.strip()
+        if not tok:
+            continue
+        if ":" in tok and "/" not in tok and tok.rpartition(":")[2].isdigit():
+            _ip, _, _pt = tok.rpartition(":")
+            skip_ips.add(_ip)
+            skip_ports.add(int(_pt))
+            continue
+        if "/" in tok:
+            skip_nets.append(tok)
+        else:
+            skip_ips.add(tok)
+    if skip_ips or skip_ports or skip_nets:
+        log("禁扫清单: IP %d 个 / IP:端口 %d 条 / 网段 %d 个——命中即跳过"
+            % (len(skip_ips), len(skip_ports), len(skip_nets)), "!")
+
+    def _skipped(ip, port=None):
+        """命中禁扫清单返回 True（port=None 时 IP 命中即真）。"""
+        if ip in skip_ips:
+            if port is None or not skip_ports or port in skip_ports:
+                return True
+        for cn in skip_nets:
+            try:
+                if ipaddress.ip_address(ip) in ipaddress.ip_network(
+                        cn, strict=False):
+                    return True
+            except ValueError:
+                continue
+        return False
+
+    # 2) 存活与服务扫描
+    ports = getattr(args, "intranet_ports", None) or list(INTRANET_PORTS)
+    _skip_nets0, _skip_ips0 = [], set()
+    for tok in re.split(r"[,;\s]+", getattr(args, "intranet_skip", "") or ""):
+        tok = tok.strip()
+        if not tok:
+            continue
+        if "/" in tok:
+            _skip_nets0.append(tok)
+        elif ":" in tok:
+            _skip_ips0.add(tok.rpartition(":")[0])
+        else:
+            _skip_ips0.add(tok)
+    if _skip_nets0 or _skip_ips0:
+        log("禁扫清单生效: 网段 %s / IP %s —— 这些目标不发包"
+            % ("、".join(_skip_nets0) or "无",
+               "、".join(sorted(_skip_ips0)) or "无"), "!")
+    progress(10, "内网存活扫描")
+    alive = scan_intranet_alive(nets, ports=ports,
+                                threads=args.threads, use_ping=True,
+                                progress=progress, should_stop=_stopped)
+    alive = {ip: v for ip, v in alive.items() if not _skipped(ip)}
+    for ip in list(alive):
+        _ps = set(alive[ip]["ports"] or [])
+        _blk = {p for p in _ps if _skipped(ip, p)}
+        if _blk:
+            alive[ip]["ports"] = sorted(_ps - _blk)
+    n_alive = sum(1 for v in alive.values() if v["alive"] == "tcp")
+    log("存活主机: %d（TCP %d + 仅ICMP %d；禁扫清单已剔除）"
+        % (len(alive), n_alive, len(alive) - n_alive), "#")
+
+    # 3) 构造台账引擎（复用 GUI/Web/报告）
+    eng = Engine(args)
+    eng.names = list(names)
+    for d in (domains or ()):
+        eng.domains.add(d)
+
+    # 4) 名称：NetBIOS / PTR / 内网 DNS 枚举
+    progress(70, "主机名收集")
+    dns_suffixes = []
+    suffix = detect_dns_suffix()
+    if suffix:
+        dns_suffixes.append(suffix)
+        log("内网 DNS 后缀: %s" % suffix, "#")
+    dns_suffixes += [x for x in (domains or ()) if x]
+
+    svc_summary = []
+    for ip, info in sorted(alive.items()):
+        pinfo = info.get("ports") or []
+        # 主机级条目用 scheme="host" 独立 key：port=None 的 key 会被
+        # 默认端口推断（http→80）与 web 端口条目撞车合并
+        a = eng.add_asset(ip, None, "host", source="intranet:alive")
+        _svc = " ".join("%d/%s" % (p, PORT_SERVICE.get(p, "?"))
+                        for p in pinfo[:10]) or "仅ICMP"
+        _from = ("来自网段 %s" % info.get("net", "?")) if info.get("net") else ""
+        _head = "A|内网存活(%s%s)" % (info["alive"],
+                                      (",MAC " + info["mac"]) if info.get("mac") else "")
+        a.evidence = [_head + ((":" + _svc) if _svc != "仅ICMP" else ":仅ICMP响应"),
+                      _from] if _from else [_head + ":" + _svc]
+        a.confidence = "确认"
+        # 域控发现：AD 特征端口（Kerberos 88 / LDAP 389/636/3268）
+        if set(pinfo) & DC_PORTS:
+            a.evidence.append("W|疑似域控(AD端口:%s)"
+                              % ",".join(str(p) for p in sorted(set(pinfo) & DC_PORTS)))
+            a.title = "疑似域控/AD"
+        # NetBIOS 名（Windows 主机）
+        nb = netbios_name(ip) if (445 in pinfo or 139 in pinfo) else ""
+        if nb:
+            a.evidence.append("B|NetBIOS名:%s" % nb)
+        svc_summary.append((ip, pinfo, nb))
+        # 服务名汇总日志（fscan 风格一行一主机）
+        log("  %s  %s" % (ip.ljust(16),
+                          " ".join("%d/%s" % (p, PORT_SERVICE.get(p, "?"))
+                                   for p in pinfo) or "ICMP-only"), "*")
+        # PTR 反查
+        ptr = ptr_lookup(ip)
+        if ptr:
+            a.evidence.append("B|PTR反查:%s" % ptr)
+        # 服务识别：Web 端口探测标题/Server；其他端口 banner
+        for p in pinfo:
+            if p in IT_WEB_PORTS:
+                # web 端口无条件建条目（服务异常/被拦也要在台账里，缺口可人工看）
+                scheme = "https" if p in (443, 8443) else "http"
+                try:
+                    info2 = http_probe(ip, p, scheme,
+                                       timeout=getattr(args, "timeout", 8)) or {}
+                except Exception:
+                    info2 = {}
+                aa = eng.add_asset(ip, p, scheme, source="intranet:web")
+                aa.ip = ip
+                aa.title = info2.get("title", "")
+                aa.server = info2.get("server", "")
+                aa.evidence = ["A|内网存活(TCP)", "B|内网HTTP服务:%s" % scheme]
+                aa.confidence = "确认"
+            elif p in (445, 139):
+                aa = eng.add_asset(ip, p, source="intranet:smb")
+                aa.ip = ip
+                aa.tech = PORT_SERVICE.get(p, "SMB")
+                aa.evidence = ["A|内网存活(TCP)",
+                               "B|SMB文件共享服务(仅登记,不做凭据尝试)"]
+                aa.confidence = "确认"
+            else:
+                b = info.get("banners", {}).get(p, "")
+                aa = eng.add_asset(ip, p, source="intranet:service")
+                aa.ip = ip
+                aa.tech = ("%s %s" % (PORT_SERVICE.get(p, "?"), b[:60])).strip()
+                aa.evidence = ["A|内网存活(TCP)",
+                               "B|内网服务:%s%s" % (PORT_SERVICE.get(p, "?"),
+                                                    (":%s" % b[:50]) if b else "")]
+                aa.confidence = "确认"
+
+    # 4.5) 域控/AD 端口独立条目（88 Kerberos / 389 LDAP）
+    for ip, info in sorted(alive.items()):
+        for p in sorted(set(info.get("ports") or []) & DC_PORTS):
+            aa = eng.add_asset(ip, p, source="intranet:ad")
+            aa.ip = ip
+            aa.tech = ("Kerberos" if p == 88 else
+                       "LDAPS" if p == 636 else "LDAP")
+            aa.evidence = ["A|内网存活(TCP)",
+                           "B|AD服务:%s(疑似域控组件)" % aa.tech]
+            aa.confidence = "确认"
+
+    # 3.6) 未能扫描的主机交代（多层内网路由不可达/防火墙隔离/关机）
+    try:
+        _all_targets = set()
+        for cidr in nets:
+            try:
+                _n = ipaddress.ip_network(cidr, strict=False)
+                _all_targets.update(str(x) for x in _n.hosts())
+            except ValueError:
+                continue
+        _unreach = sorted(_all_targets - set(alive.keys())
+                          - {t for t in _all_targets if _skipped(t)})
+        if _unreach:
+            log("未能扫描的主机: %d 台（路由不可达/防火墙隔离/已关机——不做二次尝试）"
+                % len(_unreach), "!")
+            if len(_unreach) <= 60:
+                log("  %s" % "、".join(_unreach), "!")
+    except Exception:
+        pass
+
+    # 4.6) mDNS 监听（Mac/打印机/IoT 零配置名称来源）
+    if not _stopped():
+        progress(85, "mDNS 监听")
+        try:
+            mdns = mdns_listen(3.5)
+        except Exception:
+            mdns = []
+        for ip, nm in mdns:
+            aa = eng.add_asset(ip, None, "host", source="intranet:mdns")
+            aa.ip = ip
+            if not (aa.evidence or []):
+                aa.evidence = ["A|内网存活(mDNS)"]
+            aa.evidence.append("B|mDNS主机名:%s" % nm)
+            aa.confidence = "确认"
+        if mdns:
+            log("mDNS 名称: %d 个" % len(mdns), "+")
+
+    # 4.8) 内网 Web 敏感路径探测（复用外网 probe_sensitive_paths：
+    # 规则/软404 基线/内容验证完全一致；默认开）
+    if getattr(args, "intranet_sensitive", True) and not _stopped():
+        targets_w = sorted({(a.host or a.ip, a.port, a.scheme)
+                            for a in eng.assets.values()
+                            if a.scheme in ("http", "https") and a.port})
+        targets_w = [t for t in targets_w if not _skipped(t[0], t[1])]
+        if targets_w:
+            progress(88, "内网敏感路径探测")
+            log("内网敏感路径探测: %d 个 Web 资产（复用外网 60+ 规则与内容验证）"
+                % len(targets_w), "#")
+            n_sens = 0
+            for (h, p, sch) in targets_w[:100]:
+                if _stopped():
+                    break
+                try:
+                    hits = probe_sensitive_paths(
+                        h, p, sch,
+                        timeout=max(4, getattr(args, "timeout", 8)),
+                        interval=0.05)
+                except Exception:
+                    continue
+                for (path, desc) in hits:
+                    n_sens += 1
+                    aa = eng.add_asset(h, p, sch, source="intranet:sensitive")
+                    aa.evidence = list(aa.evidence or []) + [
+                        "B|敏感路径:%s — %s" % (path, desc)]
+            log("内网敏感路径命中: %d 条" % n_sens, "+" if n_sens else "*")
+
+    # 4.9) 目录暴露面（多级目录字典；--intranet-dirs 显式开）
+    if getattr(args, "intranet_dirs", False) and not _stopped():
+        progress(89, "内网目录扫描")
+        log("内网目录暴露面扫描: 多级目录字典 × Web 资产", "#")
+        try:
+            dir_words = _dict_lines(os.path.join(
+                os.path.dirname(os.path.abspath(__file__)),
+                "dicts", "dir_paths.txt"))
+        except Exception:
+            dir_words = ["admin", "login", "manager", "console", "api",
+                         "backup", "test", "old", "webroot", "upload"]
+        web_targets = sorted({(a.host or a.ip, a.port, a.scheme)
+                              for a in eng.assets.values()
+                              if a.scheme in ("http", "https") and a.port})
+        web_targets = [t for t in web_targets if not _skipped(t[0], t[1])]
+        n_dirs = 0
+        for (h, p, sch) in web_targets[:60]:
+            if _stopped():
+                break
+            base = "%s://%s:%d" % (sch, h, p)
+            for w in dir_words[:300]:
+                url = "%s/%s/" % (base, w)
+                try:
+                    r = http_probe(url, p, sch, timeout=2.5)
+                except Exception:
+                    continue
+                if r.get("status") in (200, 301, 302, 403):
+                    n_dirs += 1
+                    aa = eng.add_asset(h, p, sch, source="intranet:dirs")
+                    aa.evidence = list(aa.evidence or []) + [
+                        "B|目录暴露:%s (状态 %s)" % (url, r.get("status"))]
+        log("内网目录扫描完成: 命中 %d 条" % n_dirs, "+")
+
+    # 4.7b) JS 敏感信息泄露（与外网同款 mine_js_secrets：抓页面引用的
+    # JS 文件 → 提取云 AK/SK、私钥等密钥特征 + URL/域名线索 → 报告展示）
+    if not _stopped():
+        progress(87, "内网 JS 泄露检测")
+        try:
+            eng.mine_js_secrets(total=60)
+            if getattr(eng, "js_secrets", None):
+                log("JS 敏感信息: %d 处（云 AK/SK、私钥等，详见报告泄露节）"
+                    % len(eng.js_secrets), "!")
+                for (u, kind) in eng.js_secrets[:10]:
+                    log("  [%s] %s" % (kind, u[:90]), "!")
+        except Exception as e:
+            log("JS 检测异常（继续）: %s" % str(e)[:100], "!")
+        try:
+            eng.mine_and_verify_refs(limit=8)
+        except Exception:
+            pass
+        try:
+            eng.harvest_paths(limit=30)
+        except Exception:
+            pass
+
+    # 5) 内网 DNS 常见主机名枚举（内网 DNS 可用才有产出）
+    if dns_suffixes and not _stopped():
+        progress(80, "内网DNS主机名枚举")
+        log("内网 DNS 主机名枚举: %d 词 × %d 后缀" % (len(INTRANET_HOST_WORDS), len(dns_suffixes)), "#")
+        found = intranet_dns_enum(dns_suffixes)
+        for fqdn, ip in found:
+            aa = eng.add_asset(fqdn, source="intranet:dns")
+            aa.ip = ip
+            aa.evidence = ["B|内网DNS解析:%s → %s" % (fqdn, ip)]
+            aa.confidence = "确认"
+        log("内网 DNS 枚举命中: %d 个" % len(found), "#")
+
+    # 6) 输出（复用报告/CSV）。不走 evaluate()——外网分级会按平台/页面证据
+    # 重建证据列表，清掉内网发现证据；内网语义=网段内发现即资产，全部确认
+    progress(90, "生成报告")
+    for a in eng.assets.values():
+        if a.confidence != "确认":
+            a.confidence = "确认"
+        if not a.evidence:
+            a.evidence = ["A|内网存活"]
+        a.evidence_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+        a.reject_reason = ""
+    files, json_path, md_path = eng.output(baseline_diff=None)
+    progress(100, "完成")
+    log("内网资产台账: %d 条 → %s" % (len(eng.assets), md_path or "(未落盘)"), "+")
+    return eng, files, json_path, md_path
+
+
 def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
                  resume="", engine_cb=None):
     """执行完整测绘流水线（CLI 与 GUI 共用）。
@@ -9545,6 +10400,12 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
     """
     def _stopped():
         return bool(should_stop and should_stop())
+
+    # 内网模式：独立流水线，跳过全部外网阶段
+    if getattr(args, "intranet", False):
+        return run_intranet_pipeline(args, names, domains, ips,
+                                     nets=getattr(args, "intranet_nets", None),
+                                     should_stop=should_stop)
 
     eng = Engine(args)
     eng.should_stop_cb = _stopped   # 阶段内长循环（如 UDP 探测）也能响应"停止并输出"
@@ -9844,7 +10705,10 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
                ext=True, packages=None, intel="", fast=False, paths=True,
                provider_keyword=False, asn="", scan_asn=False, watch=0,
                scope_file="", only_scope=False, keep=0, udp=False,
-               targeted=False, phases=None):
+               targeted=False, phases=None,
+               intranet=False, intranet_auto=True, intranet_ports=None,
+               intranet_nets=None, intranet_sensitive=True,
+               intranet_dirs=False, intranet_skip=""):
     """由界面选择构造 argparse.Namespace（与 CLI 参数一一对应）。
 
     mode: passive / standard / verify / active
@@ -9911,6 +10775,12 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
         resume="",
         targeted=bool(targeted),
         phases=[p.strip() for p in (phases or []) if p and p.strip()] or None,
+        intranet=bool(intranet), intranet_auto=bool(intranet_auto),
+        intranet_ports=(list(intranet_ports) if intranet_ports else None),
+        intranet_nets=list(intranet_nets or []),
+        intranet_sensitive=bool(intranet_sensitive),
+        intranet_dirs=bool(intranet_dirs),
+        intranet_skip=str(intranet_skip or ""),
         yes=True,   # 授权确认由界面/服务层承担，不再走 input()
     )
     # 端口列表（与 CLI main 相同的优先级：字典 > 自定义 > top > 内置全表）
@@ -10691,8 +11561,11 @@ def main():
             print("[错误] %s" % e)
         return 2
 
-    if not names and not domains and not ips:
+    if not names and not domains and not ips \
+            and not getattr(args, "intranet_nets", None) \
+            and not getattr(args, "intranet", False):
         # --check-update 等无目标动作已在上面处理；走到这里说明真缺目标
+        # 内网模式例外：--intranet-net 或自动探测本机网卡都是合法的零目标用法
         parser.print_help()
         print("\n错误：至少提供 名称 / 域名 / IP 之一。")
         return 2
@@ -10721,9 +11594,9 @@ def main():
     if not args.ports_list:
         args.ports_list = list(DEFAULT_PORTS)
 
-    if (args.active or args.cscan) and not args.yes:
-        print("\n[!] 你启用了主动扫描（--active / --cscan）。")
-        print("    请确认你已获得对该目标的书面授权，且扫描速率不会影响其业务。")
+    if (args.active or args.cscan or getattr(args, "intranet", False)) and not args.yes:
+        print("\n[!] 你启用了主动扫描（--active / --cscan / --intranet）。")
+        print("    请确认你已获得对该目标/网段的书面授权，且扫描速率不会影响其业务。")
         try:
             ans = input("    确认继续？输入 yes 继续：").strip().lower()
         except (EOFError, KeyboardInterrupt):
@@ -10733,6 +11606,13 @@ def main():
         if ans != "yes":
             print("已取消。")
             return 1
+    # 内网模式参数规范化
+    if getattr(args, "intranet", False):
+        args.intranet_auto = not getattr(args, "intranet_auto_false", False)
+        args.intranet_ports = parse_ports(getattr(args, "intranet_ports", "") or "") or None
+        args.intranet_sensitive = True   # 内网敏感路径默认开（--no-sensitive 兜底关）
+        # 内网扫描是主动行为
+        args.active = True
     if args.cscan:
         args.active = True
     if getattr(args, "udp", False):
