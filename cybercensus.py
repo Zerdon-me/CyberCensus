@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.25.2"
+__version__ = "0.25.3"
 
 # ----------------------------------------------------------------------------
 # 可选依赖
@@ -9480,6 +9480,9 @@ def build_parser():
                         "堡垒机/内网服务器视角扫非本机网段用；上限 65536 IP。不指定则自动探测本机网卡网段")
     p.add_argument("--no-intranet-auto", action="store_true", dest="intranet_auto_false",
                    help="内网模式不自动探测本机网卡网段（只用 --intranet-net 指定的网段）")
+    p.add_argument("--intranet-follow", action="store_true", dest="intranet_follow",
+                   help="自动续扫发现网段（多层内网/跨网段，默认关）：路由表其他网段"
+                        "与其他网卡网段一并纳入扫描；受禁扫清单约束，出网段后果自负")
     p.add_argument("--intranet-skip", default="", dest="intranet_skip", metavar="LIST",
                    help="禁扫清单（批量不能碰的资产）：IP / IP:端口 / CIDR，逗号分隔——"
                         "命中的主机/端口直接跳过不发包，如 10.0.5.0/24,10.0.9.7:3389,10.0.9.9")
@@ -9906,7 +9909,7 @@ def grab_banner(ip, port, timeout=3):
 
 def scan_intranet_alive(nets, ports=INTRANET_PORTS, threads=64, use_ping=True,
                         progress=None, should_stop=None,
-                        skip_nets=(), skip_ips=()):
+                        skip_nets=(), skip_ips=(), eng_ref=()):
     """网段存活与服务扫描：TCP 常见端口 + ICMP（可选）。
 
     返回 {ip: {"ports": [..], "alive": "tcp"/"icmp+tcp"/"icmp", "banners": {}}}
@@ -9954,6 +9957,7 @@ def scan_intranet_alive(nets, ports=INTRANET_PORTS, threads=64, use_ping=True,
         % (len(targets), len(ports), " + ICMP" if use_ping else ""), "#")
 
     result = {}
+    eng_paused_ref = [eng_ref[0] if eng_ref else None]
     ip2net = {}
     for cidr in nets:
         try:
@@ -9964,7 +9968,18 @@ def scan_intranet_alive(nets, ports=INTRANET_PORTS, threads=64, use_ping=True,
             ip2net[str(ip)] = cidr
 
     def _probe(ip):
-        open_ports = [p for p in ports if tcp_open(ip, p, timeout=1.5)]
+        # 暂停/停止闸门：暂停挂起不发包；停止后立即结束（已排队任务秒退）
+        _e = eng_paused_ref[0]
+        while _e is not None and getattr(_e, "paused", False):
+            time.sleep(0.3)
+        if should_stop and should_stop():
+            return
+        open_ports = []
+        for _p in ports:
+            if should_stop and should_stop():
+                return
+            if tcp_open(ip, _p, timeout=1.5):
+                open_ports.append(_p)
         if open_ports:
             banners = {}
             for p in open_ports[:6]:
@@ -9977,16 +9992,20 @@ def scan_intranet_alive(nets, ports=INTRANET_PORTS, threads=64, use_ping=True,
             if ping_alive(ip):
                 result[ip] = {"ports": [], "alive": "icmp", "banners": {}}
 
-    with ThreadPoolExecutor(max_workers=max(8, int(threads))) as ex:
-        futs = [ex.submit(_probe, t) for t in targets]
-        done = 0
-        for f in as_completed(futs):
-            done += 1
-            if progress and done % 32 == 0:
-                progress(int(70 * done / max(1, len(futs))),
-                         "内网存活 %d/%d" % (done, len(futs)))
-            if should_stop and should_stop():
-                break
+    ex = ThreadPoolExecutor(max_workers=max(8, int(threads)))
+    futs = [ex.submit(_probe, t) for t in targets]
+    done = 0
+    for f in as_completed(futs):
+        done += 1
+        if progress and done % 32 == 0:
+            progress(int(70 * done / max(1, len(futs))),
+                     "内网存活 %d/%d" % (done, len(futs)))
+        if should_stop and should_stop():
+            # 停止即取消未开始的探测（不排队干等，停止响应秒级）
+            for _f in futs:
+                _f.cancel()
+            break
+    ex.shutdown(wait=False)
     # ARP 缓存二次发现：探测包发过后二层可达的邻居必进缓存——
     # 网关禁 ICMP 且未开扫描端口的主机只有这条路能发现
     arp = read_arp_cache()
@@ -10029,7 +10048,7 @@ def intranet_dns_enum(suffixes, threads=16):
 
 
 def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
-                          should_stop=None):
+                          should_stop=None, engine_cb=None):
     """内网离线流水线：网卡/用户网段 → 存活 → 名称 → 服务 → 台账/报告。
 
     返回与 run_pipeline 相同的 (engine, files, json_path, md_path) 结构，
@@ -10080,6 +10099,24 @@ def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
                      and n not in others]
         if extra_nic:
             log("其他网卡网段（默认不扫）: %s" % "、".join(extra_nic), "!")
+    else:
+        route_nets = detect_route_networks()
+        others = [n for n in route_nets if n not in nets]
+        try:
+            local_all = detect_local_networks()
+        except Exception:
+            local_all = []
+        extra_nic = [n for n in local_all if n not in nets
+                     and n not in others]
+    # 多层内网自动续扫（默认关）：--intranet-follow / 勾选后，
+    # 路由表其他网段与其他网卡网段一并纳入——仍受禁扫清单约束
+    if getattr(args, "intranet_follow", False):
+        extra = [n for n in (others + extra_nic) if n not in nets]
+        if extra:
+            log("自动续扫发现网段（--intranet-follow）: %s" % "、".join(extra), "!")
+            nets = nets + extra
+        else:
+            log("自动续扫：未发现新的可达网段", "#")
     log("扫描网段: %s" % ("、".join(nets) or "未探测到"), "#")
     if not nets:
         log("未获得任何内网网段——用 --ip 1.2.3.0/24 指定，或检查网卡配置", "!")
@@ -10104,8 +10141,12 @@ def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
         else:
             skip_ips.add(tok)
     if skip_ips or skip_ports or skip_nets:
-        log("禁扫清单: IP %d 个 / IP:端口 %d 条 / 网段 %d 个——命中即跳过"
-            % (len(skip_ips), len(skip_ports), len(skip_nets)), "!")
+        _detail = ", ".join(sorted(skip_ips) + sorted(skip_nets))
+        if skip_ports:
+            _detail += ("；IP:端口 " + str(len(skip_ports)) + " 条")
+        log("禁扫清单（命中即跳过不发包）: %s"
+            % (_detail or ("IP %d / IP:端口 %d / 网段 %d"
+               % (len(skip_ips), len(skip_ports), len(skip_nets)))), "!")
 
     def _skipped(ip, port=None):
         """命中禁扫清单返回 True（port=None 时 IP 命中即真）。"""
@@ -10121,13 +10162,33 @@ def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
                 continue
         return False
 
-    # 2) 存活与服务扫描
+    # 2) 构造台账引擎（复用 GUI/Web/报告）——先于扫描创建，
+    #    暂停/停止的活引用立即可用（GUI/Web 运行控制依赖）
+    eng = Engine(args)
+    eng.names = list(names)
+    eng.paused = False             # 暂停闸门：各阶段间与长循环内检查
+    if engine_cb:
+        try:
+            engine_cb(eng)
+        except Exception:
+            pass
+
+    def _gate():
+        """阶段闸门：暂停挂起 + 停止检查（GUI/Web 运行控制用）。"""
+        while getattr(eng, "paused", False) and not _stopped():
+            time.sleep(0.3)
+        return _stopped()
+    for d in (domains or ()):
+        eng.domains.add(d)
+
+    # 3) 存活与服务扫描
     ports = getattr(args, "intranet_ports", None) or list(INTRANET_PORTS)
     progress(10, "内网存活扫描")
     alive = scan_intranet_alive(nets, ports=ports,
                                 threads=args.threads, use_ping=True,
                                 progress=progress, should_stop=_stopped,
-                                skip_nets=skip_nets, skip_ips=skip_ips)
+                                skip_nets=skip_nets, skip_ips=skip_ips,
+                                eng_ref=(eng,))
     alive = {ip: v for ip, v in alive.items() if not _skipped(ip)}
     for ip in list(alive):
         _ps = set(alive[ip]["ports"] or [])
@@ -10137,12 +10198,6 @@ def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
     n_alive = sum(1 for v in alive.values() if v["alive"] == "tcp")
     log("存活主机: %d（TCP %d + 仅ICMP %d；禁扫清单已剔除）"
         % (len(alive), n_alive, len(alive) - n_alive), "#")
-
-    # 3) 构造台账引擎（复用 GUI/Web/报告）
-    eng = Engine(args)
-    eng.names = list(names)
-    for d in (domains or ()):
-        eng.domains.add(d)
 
     # 4) 名称：NetBIOS / PTR / 内网 DNS 枚举
     progress(70, "主机名收集")
@@ -10249,7 +10304,7 @@ def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
         pass
 
     # 4.6) mDNS 监听（Mac/打印机/IoT 零配置名称来源）
-    if not _stopped():
+    if not _gate():
         progress(85, "mDNS 监听")
         try:
             mdns = mdns_listen(3.5)
@@ -10329,7 +10384,7 @@ def run_intranet_pipeline(args, names=(), domains=(), ips=(), nets=(),
 
     # 4.7b) JS 敏感信息泄露（与外网同款 mine_js_secrets：抓页面引用的
     # JS 文件 → 提取云 AK/SK、私钥等密钥特征 + URL/域名线索 → 报告展示）
-    if not _stopped():
+    if not _gate():
         progress(87, "内网 JS 泄露检测")
         try:
             eng.mine_js_secrets(total=60)
@@ -10397,7 +10452,8 @@ def run_pipeline(args, names, domains, ips, should_stop=None, do_output=True,
     if getattr(args, "intranet", False):
         return run_intranet_pipeline(args, names, domains, ips,
                                      nets=getattr(args, "intranet_nets", None),
-                                     should_stop=should_stop)
+                                     should_stop=should_stop,
+                                     engine_cb=engine_cb)
 
     eng = Engine(args)
     eng.should_stop_cb = _stopped   # 阶段内长循环（如 UDP 探测）也能响应"停止并输出"
@@ -10700,7 +10756,8 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
                targeted=False, phases=None,
                intranet=False, intranet_auto=True, intranet_ports=None,
                intranet_nets=None, intranet_sensitive=True,
-               intranet_dirs=False, intranet_skip=""):
+               intranet_dirs=False, intranet_skip="",
+               intranet_follow=False):
     """由界面选择构造 argparse.Namespace（与 CLI 参数一一对应）。
 
     mode: passive / standard / verify / active
@@ -10773,6 +10830,7 @@ def build_args(mode, platforms, threads=20, provider_pages=1,
         intranet_sensitive=bool(intranet_sensitive),
         intranet_dirs=bool(intranet_dirs),
         intranet_skip=str(intranet_skip or ""),
+        intranet_follow=bool(intranet_follow),
         yes=True,   # 授权确认由界面/服务层承担，不再走 input()
     )
     # 端口列表（与 CLI main 相同的优先级：字典 > 自定义 > top > 内置全表）

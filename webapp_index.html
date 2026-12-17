@@ -179,16 +179,21 @@ html[data-theme="dark"] .themebar button.on{color:#051313}
     </div>
     <div class="modes" id="modes"></div>
     <div class="notice">被动=零触碰 · 标准=锚点探测 · 复核=疑似存活复核 · 主动=端口+敏感路径+UDP（需授权） · 筛选器=清单归属分类</div>
-    <div class="notice" id="authline" style="display:none"
-      <div id="netline" style="display:none">
-        <label style="font-size:12px;opacity:.8">内网网段（CIDR，可多个空格分隔，留空=自动探测本机网卡；如 10.0.0.0/16 172.20.5.0/24）</label>
-        <input id="nets" placeholder="10.0.0.0/16 172.20.5.0/24"
-               style="width:100%;margin-top:4px" class="inp">
-        <label style="font-size:12px;opacity:.8;display:block;margin-top:6px">
-          <input type="checkbox" id="autonet" checked> 同时探测本机网卡网段</label>
-      </div>>
+    <div id="netline" style="display:none">
+      <label style="font-size:12px;opacity:.8">内网网段（CIDR，可多个空格分隔，留空=自动探测本机网卡；如 10.0.0.0/16）</label>
+      <input id="nets" placeholder="10.0.0.0/16"
+             style="width:100%;margin-top:4px" class="inp">
+      <label style="font-size:12px;opacity:.8;display:block;margin-top:6px">
+        <input type="checkbox" id="autonet" checked> 同时探测本机网卡网段</label>
+      <label style="font-size:12px;opacity:.8">禁扫清单（绝不触碰的资产，IP / IP:端口 / CIDR，空格分隔）</label>
+      <input id="skiplist" placeholder="10.0.0.1 10.0.0.0/28 192.168.1.10:8080"
+             style="width:100%;margin-top:4px" class="inp">
+      <label style="font-size:12px;opacity:.8;display:block;margin-top:6px">
+        <input type="checkbox" id="autofollow"> 自动续扫发现网段（多层内网，默认关）</label>
+    </div>
+    <div class="notice" id="authline" style="display:none">
       <label style="display:inline;cursor:pointer;font-size:12px;color:var(--text)">
-        <input type="checkbox" id="auth" style="width:auto"> 我已获得目标书面授权（主动模式必勾）
+        <input type="checkbox" id="auth" style="width:auto"> 我已获得目标书面授权（主动/内网模式必勾）
       </label>
     </div>
   </div>
@@ -466,6 +471,9 @@ document.getElementById("start").onclick = async () => {
     const nets = document.getElementById("nets").value.trim();
     if (nets) body.nets = nets.split(/[\s,;]+/).filter(Boolean);
     body.auto_nets = document.getElementById("autonet").checked;
+    const skip = document.getElementById("skiplist").value.trim();
+    if (skip) body.intranet_skip = skip.split(/[\s,;]+/).filter(Boolean);
+    body.intranet_follow = document.getElementById("autofollow").checked;
   }
   if (mode === "custom") {
     body.phases = [...document.querySelectorAll("input[data-ph]:checked")]

@@ -139,6 +139,13 @@ def _start_scan(payload):
                          intranet_auto=bool(payload.get("auto_nets", True))
                          if intranet else True,
                          intranet_nets=intranet_nets)
+    # 禁扫清单透传（payload 是数组 → 引擎吃逗号串）
+    args.intranet_skip = ",".join(
+        str(x).strip() for x in (payload.get("intranet_skip") or [])
+        if str(x).strip())
+    args.intranet_sensitive = bool(payload.get("intranet_sensitive", True))
+    args.intranet_dirs = bool(payload.get("intranet_dirs"))
+    args.intranet_follow = bool(payload.get("intranet_follow"))
     args.udp = bool(payload.get("udp"))   # build_args 已含 active 约束
     if mode == "custom":
         # 勾选项与底层开关对齐：勾=开，不勾=关
@@ -410,6 +417,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "msg": "resumed in place"})
             # 没活引擎但有断点 → 断点续扫
             if not (JOB.thread and JOB.thread.is_alive()):
+                text = str((payload or {}).get("target") or "").strip()
+                out2 = str((payload or {}).get("out") or "").strip()
+                if not text and not out2 and not JOB.resume_file:
+                    return self._json(
+                        400, {"ok": False,
+                              "msg": "无运行中任务；断点续扫需 body 带 out "
+                                     "（指向有断点的输出目录）"})
                 payload2 = dict(payload)
                 payload2["resume"] = payload.get("resume") or JOB.resume_file
                 ok, msg = _start_scan(payload2)

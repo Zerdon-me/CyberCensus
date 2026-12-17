@@ -1369,6 +1369,11 @@ class App(ctk.CTk):
         m.grid(row=1, column=1, sticky="nsew", padx=20, pady=16)
         self._main = m
 
+        # ---- 主内容整页滑轮（底部内容小屏可见） ----
+        m = ctk.CTkScrollableFrame(m, corner_radius=0,
+                                   fg_color="transparent")
+        m.pack(fill="both", expand=True)
+
         # ---- 目标卡片 ----
         card_t = ctk.CTkFrame(m, corner_radius=10, fg_color=CARD,
                               border_width=1, border_color=STROKE)
@@ -1430,13 +1435,17 @@ class App(ctk.CTk):
                      anchor="w").pack(anchor="w", padx=14, pady=(10, 0))
         self.var_intranet_nets = ctk.StringVar(value="")
         ctk.CTkEntry(it_body, textvariable=self.var_intranet_nets,
-                     placeholder_text=tr("如：10.0.0.0/16 172.20.5.0/24（多层内网/跨网段都可）"),
+                     placeholder_text=tr("如：10.0.0.0/16"),
                      ).pack(fill="x", padx=14, pady=(2, 8))
         self.var_intranet_auto = ctk.BooleanVar(value=True)
         self.var_it_sensitive = ctk.BooleanVar(value=True)
         self.var_it_dirs = ctk.BooleanVar(value=False)
         ctk.CTkSwitch(it_body, text=tr("自动探测本机主网卡网段"),
                       variable=self.var_intranet_auto,
+                      progress_color=ACCENT).pack(anchor="w", padx=14, pady=2)
+        self.var_it_follow = ctk.BooleanVar(value=False)
+        ctk.CTkSwitch(it_body, text=tr("自动续扫发现网段（多层内网，默认关）"),
+                      variable=self.var_it_follow,
                       progress_color=ACCENT).pack(anchor="w", padx=14, pady=2)
         ctk.CTkSwitch(it_body, text=tr("敏感路径探测（.git/.env/备份，默认开）"),
                       variable=self.var_it_sensitive,
@@ -3666,6 +3675,8 @@ class App(ctk.CTk):
             intranet_skip=self.var_intranet_skip.get() if self._mode == "内网" else "",
             intranet_sensitive=self.var_it_sensitive.get(),
             intranet_dirs=self.var_it_dirs.get(),
+            intranet_follow=(self.var_it_follow.get()
+                             if self._mode == "内网" else False),
         )
         if self._mode == "自定义":
             # 勾选项与底层开关对齐：勾=开，不勾=关（build_args 只认 mode）
