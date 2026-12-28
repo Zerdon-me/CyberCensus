@@ -56,7 +56,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from http.server import ThreadingHTTPServer
 from datetime import datetime
 
-__version__ = "0.25.6"
+__version__ = "0.25.7"
 
 # ----------------------------------------------------------------------------
 # 可选依赖

@@ -708,11 +708,14 @@ class App(ctk.CTk):
         # "上次怎么关这次怎么开"导致全屏/小窗随机（用户实测反馈：很乱）。
         # 响应式缩放保证 80% 窗口下全部功能可见。
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        w = max(1160, min(int(sw * 0.8), sw - 40))
-        h = max(780, min(int(sh * 0.82), sh - 80))
+        # 真自适应：小屏（1366x768）也能完整放下——上限 88%/84%，
+        # 下限只保内容最小可用，不再 1160x780 硬抬
+        w = max(900, min(int(sw * 0.88), sw - 40))
+        h = max(640, min(int(sh * 0.84), sh - 80))
         self.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2),
                                        max(0, (sh - h) // 2 - 12)))
-        self.minsize(880, 600)
+        self.minsize(min(880, self.winfo_screenwidth() - 24),
+                     min(600, self.winfo_screenheight() - 60))
         self._ui_scale = 1.0
         self.configure(fg_color=BG)
         self.bind("<Configure>", self._save_geometry)
@@ -1408,7 +1411,8 @@ class App(ctk.CTk):
             selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
             unselected_color=CARD, fg_color=CARD, height=30)
         self.seg_view.set(tr("🌐 外网测绘"))
-        self.seg_view.pack(fill="x", pady=(0, 6))
+        # 轻量化：固定宽靠左（fill=x 会把两段拉成横贯整行的深蓝色块，笨重）
+        self.seg_view.pack(anchor="w", pady=(0, 6))
 
         self.frm_ext = ctk.CTkFrame(m, fg_color="transparent")
         self.frm_ext.pack(fill="x")
@@ -1871,10 +1875,11 @@ class App(ctk.CTk):
         # ---- 结果区高度拖拽把手（上下拉缩放，同主流 IDE 的分隔条） ----
         grip = ctk.CTkFrame(self._main_fixed, height=6, corner_radius=3,
                             fg_color=STROKE, cursor="sb_v_double_arrow")
+        grip._is_grip = True
         grip.pack(fill="x", padx=2, pady=(4, 0), before=self.tabview)
         grip.bind("<ButtonPress-1>", lambda e: self._grip_start(e, grip))
         grip.bind("<B1-Motion>", lambda e: self._grip_drag(e))
-        grip.bind("<ButtonRelease-1>", lambda e: setattr(self, "_grip_y", None))
+        grip.bind("<ButtonRelease-1>", self._grip_release)
         self._grip_y = None
         self._grip_hover_hint()
 
@@ -2614,6 +2619,7 @@ class App(ctk.CTk):
     def _grip_start(self, event, grip):
         self._grip_y = event.y_root
         self._grip_h = None   # 基线=当前请求高度
+        self._grip_applied = -10**9
         try:
             if grip is not None:
                 grip.configure(fg_color=ACCENT)
@@ -2630,8 +2636,29 @@ class App(ctk.CTk):
         if h is None:
             h = self.tabview.cget("height")
         h = max(180, min(max(300, self.winfo_height() - 340), h + dy))
-        self._grip_h = h
+        self._grip_h = h   # 基线始终累计（否则节流跳过的 dy 全丢）
+        # 节流：距上次实际应用 >=10px 才重绘（CTkTabview configure 全量
+        # 重绘很贵；累计值在松手/越过阈值时一次性应用）
+        if abs(h - getattr(self, "_grip_applied", -10**9)) < 10:
+            return
+        self._grip_applied = h
         self.tabview.configure(height=h)
+
+    def _grip_release(self, event=None):
+        # 松手时把节流累积的最后一段应用掉（避免停在半截）
+        h = getattr(self, "_grip_h", None)
+        if h is not None and h != getattr(self, "_grip_applied", None):
+            try:
+                self.tabview.configure(height=h)
+            except Exception:
+                pass
+        self._grip_y = None
+        try:
+            for w in self.tabview.master.winfo_children():
+                if getattr(w, "_is_grip", False):
+                    w.configure(fg_color=STROKE)
+        except Exception:
+            pass
 
     def _grip_hover_hint(self):
         try:
@@ -4328,7 +4355,27 @@ def _run_cli_tasks(argv):
             pass
 
 
+def _enable_dpi_awareness():
+    """Windows 高 DPI 感知：不声明时系统按 96DPI 位图拉伸——
+    125%/150% 缩放的机器上界面模糊且控件比例失真（用户反馈的
+    "别人电脑上比例很难操作"）。PerMonitorV2 让 CTk 拿到真实 DPI。"""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PerMonitorV2
+        except Exception:
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()    # 旧系统兜底
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 def main(argv=None):
+    _enable_dpi_awareness()
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("--tasks", "--tasks-once", "--tasks-status"):
         return _run_cli_tasks(argv)
