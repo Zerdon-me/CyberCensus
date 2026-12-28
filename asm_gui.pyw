@@ -1711,12 +1711,14 @@ class App(ctk.CTk):
 
         # ---- 结果区：资产列表 / 运行日志 ----
         self.tabview = ctk.CTkTabview(
-            self._main_fixed, height=190, corner_radius=10,
+            self._main_fixed, height=340, corner_radius=10,
             command=self._on_tab_change,
             fg_color=CARD, segmented_button_fg_color=PANEL,
             segmented_button_selected_color=ACCENT,
             segmented_button_selected_hover_color=ACCENT_HOVER)
-        self.tabview.pack(fill="both", expand=True, pady=(4, 0))
+        # 结果区不 expand：固定 340px（缩放窗口不与配置区抢空间——
+        # expand 均分在最大化/还原切换时会把日志框拉伸成大空白）
+        self.tabview.pack(fill="x", expand=False, pady=(4, 0))
         tab_assets = self.tabview.add(tr("资产列表"))
         tab_breakdown = self.tabview.add(tr("分类总览"))
         tab_apps = self.tabview.add(tr("APP 应用"))
@@ -1866,6 +1868,16 @@ class App(ctk.CTk):
         self.tabview.set(tr("运行日志"))
 
         # ---- 底部操作（先 pack 到底部，保证标签页不会把它挤掉） ----
+        # ---- 结果区高度拖拽把手（上下拉缩放，同主流 IDE 的分隔条） ----
+        grip = ctk.CTkFrame(self._main_fixed, height=6, corner_radius=3,
+                            fg_color=STROKE, cursor="sb_v_double_arrow")
+        grip.pack(fill="x", padx=2, pady=(4, 0), before=self.tabview)
+        grip.bind("<ButtonPress-1>", lambda e: self._grip_start(e, grip))
+        grip.bind("<B1-Motion>", lambda e: self._grip_drag(e))
+        grip.bind("<ButtonRelease-1>", lambda e: setattr(self, "_grip_y", None))
+        self._grip_y = None
+        self._grip_hover_hint()
+
         frm_done = ctk.CTkFrame(self._main_fixed, fg_color="transparent")
         frm_done.pack(side="bottom", fill="x", pady=(8, 0), before=self.tabview)
         self.btn_report = ctk.CTkButton(
@@ -2597,6 +2609,40 @@ class App(ctk.CTk):
 
     def _on_tab_change(self):
         pass   # 预留：点击标签页时的钩子
+
+    # ---- 结果区高度拖拽 ----
+    def _grip_start(self, event, grip):
+        self._grip_y = event.y_root
+        self._grip_h = None   # 基线=当前请求高度
+        try:
+            if grip is not None:
+                grip.configure(fg_color=ACCENT)
+        except Exception:
+            pass
+
+    def _grip_drag(self, event):
+        if self._grip_y is None:
+            return
+        dy = event.y_root - self._grip_y
+        self._grip_y = event.y_root
+        # 跟踪请求值（winfo_height 异步，直接读会拿到旧值）
+        h = getattr(self, "_grip_h", None)
+        if h is None:
+            h = self.tabview.cget("height")
+        h = max(180, min(max(300, self.winfo_height() - 340), h + dy))
+        self._grip_h = h
+        self.tabview.configure(height=h)
+
+    def _grip_hover_hint(self):
+        try:
+            grip = self.tabview.master.winfo_children()[0]
+        except Exception:
+            return
+        # 悬停变亮提示可拖（Accent 在按下时）
+        grip.bind("<Enter>", lambda e: grip.configure(fg_color=ACCENT_HOVER)
+                  if self._grip_y is None else None)
+        grip.bind("<Leave>", lambda e: grip.configure(fg_color=STROKE)
+                  if self._grip_y is None else None)
 
     def _bind_card(self, widget, kind):
         """卡片及其子控件都可点击（Tk 子控件不会把点击冒泡给父容器）。"""
