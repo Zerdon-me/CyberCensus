@@ -77,6 +77,56 @@ JOB = ScanJob()
 JOB_LOCK = threading.Lock()
 _ASSETS_EVAL_LOCK = threading.Lock()   # /api/assets 现场分级的静默互斥
 
+# ---- 登录会话（HttpOnly Cookie，token 不再走 URL/GET 明文） ----
+SESSIONS = {}            # sid -> 过期时间戳
+SESSION_TTL = 2 * 3600   # 会话 2 小时
+_LOGIN_FAILS = {}        # ip -> [首次失败时间, 失败次数]
+LOGIN_MAX_FAILS = 5      # 5 次失败锁 5 分钟（防 token 爆破）
+LOGIN_LOCKOUT = 300
+
+
+def _session_new():
+    sid = secrets.token_urlsafe(32)
+    SESSIONS[sid] = time.time() + SESSION_TTL
+    # 顺手清过期会话
+    now = time.time()
+    for k in [k for k, v in SESSIONS.items() if v < now]:
+        SESSIONS.pop(k, None)
+    return sid
+
+
+def _session_ok(sid):
+    exp = SESSIONS.get(sid or "")
+    if not exp or exp < time.time():
+        SESSIONS.pop(sid or "", None)
+        return False
+    return True
+
+
+def _client_ip(self):
+    return self.client_address[0] if self.client_address else "?"
+
+
+def _login_locked(ip):
+    rec = _LOGIN_FAILS.get(ip)
+    if not rec:
+        return False
+    first, cnt = rec
+    if cnt >= LOGIN_MAX_FAILS and time.time() - first < LOGIN_LOCKOUT:
+        return True
+    if time.time() - first >= LOGIN_LOCKOUT:
+        _LOGIN_FAILS.pop(ip, None)
+    return False
+
+
+def _login_fail(ip):
+    rec = _LOGIN_FAILS.get(ip)
+    now = time.time()
+    if not rec or now - rec[0] >= LOGIN_LOCKOUT:
+        _LOGIN_FAILS[ip] = [now, 1]
+    else:
+        rec[1] += 1
+
 
 def _start_scan(payload):
     """启动扫描线程。payload: {target, mode, name, domain, ip, threads, out}"""
@@ -101,16 +151,16 @@ def _start_scan(payload):
         if i.strip():
             ips.add(i.strip())
     if not (names or domains or ips or payload.get("nets")) \
-            and payload.get("mode") != "intranet":
-        return False, "缺少目标：target / name / domain / ip 至少一项"
+            and payload.get("mode") not in ("intranet", "scope"):
+        return False, "缺少目标：target / name / domain / ip 至少一项（筛选器模式=target 判定基准）"
     if len(names) + len(domains) + len(ips) > MAX_TARGETS:
         return False, "目标过多（上限 %d 个），分批扫描" % MAX_TARGETS
 
     mode = payload.get("mode") or "standard"
     if mode not in ("passive", "standard", "verify", "active",
-                    "targeted", "custom", "intranet"):
+                    "targeted", "custom", "intranet", "scope"):
         return False, ("mode 必须是 passive/standard/verify/active/"
-                       "targeted/custom/intranet")
+                       "targeted/custom/intranet/scope")
     intranet = (mode == "intranet")
     intranet_nets = [str(x).strip() for x in (payload.get("nets") or [])
                      if str(x).strip()]
@@ -124,6 +174,8 @@ def _start_scan(payload):
     elif mode == "custom":
         mode_engine = ("active" if "active3" in phases else
                        "verify" if "verify" in phases else "standard")
+    elif mode == "scope":
+        mode_engine = "standard"     # 筛选器：纯分类不触碰，无主动能力
     else:
         mode_engine = mode
     needs_auth = ((mode_engine in ("active", "verify"))
@@ -148,6 +200,13 @@ def _start_scan(payload):
     args.intranet_dirs = bool(payload.get("intranet_dirs"))
     args.intranet_follow = bool(payload.get("intranet_follow"))
     args.udp = bool(payload.get("udp"))   # build_args 已含 active 约束
+    if mode == "scope":
+        if not (names or domains or ips):
+            return False, ("筛选器需要判定基准：target / name / domain / ip "
+                           "至少一项（资产清单将逐一与基准比对）")
+        if not (payload.get("scope_list") or payload.get("scope_file")):
+            return False, ("筛选器需要资产清单：scope_list（粘贴文本）或 "
+                           "scope_file（服务器本地路径）至少一项")
     if mode == "custom":
         # 勾选项与底层开关对齐：勾=开，不勾=关
         args.verify = "verify" in phases
@@ -197,6 +256,21 @@ def _start_scan(payload):
             cc.LOG_HOOK = lambda m, lv="*": JOB.log(m, lv)
             cc.PROGRESS_HOOK = lambda p, t="": JOB.__dict__.update(
                 {"progress": (p, t)})
+            if mode == "scope":
+                # 筛选器：清单来自网页粘贴文本或服务器本地文件路径
+                scope_items = [x.strip() for x in
+                               re.split(r"[\n,;]+",
+                                        str(payload.get("scope_list") or ""))
+                               if x.strip()]
+                if payload.get("scope_file"):
+                    args.scope_file = str(payload["scope_file"]).strip()
+                if scope_items:
+                    args.scope = scope_items
+                path = cc.run_scope_check(args, domains=sorted(domains))
+                JOB.log("筛选完成：%s" % path, "+")
+                JOB.output_files = _collect_output_files(outdir)
+                JOB.state = "done"
+                return
             eng, files, jp, mp = cc.run_pipeline(
                 args, names, domains, ips,
                 should_stop=JOB.stop_flag.is_set, do_output=True,
@@ -245,12 +319,18 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 认证 ----
     def _authed(self):
+        # 1) 会话 Cookie（登录框下发，HttpOnly）
+        c = self.headers.get("Cookie", "")
+        m = re.search(r"(?:^|;\s*)cc_session=([A-Za-z0-9_\-]+)", c)
+        if m and _session_ok(m.group(1)):
+            return True
+        # 2) 头/token 参数（脚本调用兼容；测试桩直接设 webapp.TOKEN）
         tok = self.headers.get("X-Auth-Token", "")
         if not tok:
             q = self.path.split("?", 1)
             if len(q) == 2:
-                m = re.search(r"[?&]token=([^&]+)", "?" + q[1])
-                tok = m.group(1) if m else ""
+                m2 = re.search(r"[?&]token=([^&]+)", "?" + q[1])
+                tok = m2.group(1) if m2 else ""
         return tok == TOKEN
 
     def _deny(self):
@@ -292,8 +372,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
-            if not self._authed():
-                return self._deny()
+            # 未登录也返回页面框架（HTML 无敏感数据）——前端 JS 检测 401
+            # 会显示登录框、隐藏控制台；登录成功后才拉真实数据
             return self._serve_index()
         if path.startswith("/api/"):
             if not self._authed():
@@ -314,15 +394,48 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/api/login":
+            return self._api_login()
         if not self._authed():
             return self._deny()
-        path = self.path.split("?", 1)[0]
         try:
             n = int(self.headers.get("Content-Length") or 0)
             payload = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             payload = {}
         return self._api_post(path, payload)
+
+    def _api_login(self):
+        """登录框提交：body {token: ...} → 成功下发 HttpOnly 会话 Cookie。"""
+        ip = _client_ip(self)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            payload = {}
+        tok = str(payload.get("token") or "")
+        if _login_locked(ip):
+            return self._json(429, {"ok": False,
+                                    "error": "失败次数过多，5 分钟后再试"})
+        if not tok or tok != TOKEN:
+            _login_fail(ip)
+            left = max(0, LOGIN_MAX_FAILS - _LOGIN_FAILS.get(ip, [0, 0])[1])
+            return self._json(401, {"ok": False,
+                                    "error": "token 不正确" + (
+                                        "（剩 %d 次尝试）" % left if left else "")})
+        _LOGIN_FAILS.pop(ip, None)
+        sid = _session_new()
+        body = json.dumps({"ok": True}, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Set-Cookie",
+                         "cc_session=%s; HttpOnly; SameSite=Strict; "
+                         "Path=/; Max-Age=%d" % (sid, SESSION_TTL))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     # ---- GET API ----
     def _api_get(self, path):

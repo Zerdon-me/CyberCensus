@@ -1562,6 +1562,29 @@ class App(ctk.CTk):
         # 注意：不用 CTkScrollableFrame——其 canvas 宽度绑定在 pack(fill="x")
         # 下有已知 bug（内容画到可视区外，面板显示空白）。20 项用 3 行网格
         # 放得下，不需要内层滚动。
+        # 筛选器模式专属面板：清单文件选择前置（不再藏在高级参数）
+        self.frm_scope = ctk.CTkFrame(self.frm_ext, corner_radius=8,
+                                      fg_color=CARD, border_width=1,
+                                      border_color=STROKE)
+        ctk.CTkLabel(self.frm_scope,
+                     text=tr("// SCOPE  ·  筛选器：拿现有资产清单来归属分类（不扫描不触碰）"),
+                     font=self.f_mono_sm, text_color=ACCENT,
+                     anchor="w").pack(fill="x", padx=14, pady=(10, 0))
+        ctk.CTkLabel(self.frm_scope, text=tr(
+            "两步：① 上方目标框输入判定基准（单位名称/域名/IP）  ② 下面选资产清单文件"
+            "——每行一个 URL/域名/IP，结果输出 属于/相似/无关 三份 CSV"),
+            font=self.f_mono_sm, text_color=GRAY, anchor="w",
+            justify="left", wraplength=1000).pack(fill="x", padx=14, pady=(2, 6))
+        srow = ctk.CTkFrame(self.frm_scope, fg_color="transparent")
+        srow.pack(fill="x", padx=14, pady=(0, 10))
+        ctk.CTkLabel(srow, text=tr("资产清单文件"), font=self.f_mono_sm,
+                     text_color=TEXT).pack(side="left")
+        ctk.CTkButton(srow, text=tr("浏览选择…"), width=110, height=30,
+                      command=self._pick_scope_list).pack(side="right")
+        self.lbl_scope_file = ctk.CTkLabel(
+            srow, text=tr("（未选择）"), font=self.f_mono_sm,
+            text_color=GRAY, anchor="w")
+        self.lbl_scope_file.pack(side="right", padx=8)
         self.frm_phases = ctk.CTkScrollableFrame(
             self.frm_ext, height=170, corner_radius=8, fg_color=CARD,
             border_width=1, border_color=STROKE)
@@ -2155,6 +2178,14 @@ class App(ctk.CTk):
                     self._phases_preset_active()   # 首次切换默认勾全套（同主动模式）
             else:
                 self.frm_phases.pack_forget()
+        except Exception:
+            pass
+        # 筛选器模式：显示清单文件前置面板；其它模式隐藏
+        try:
+            if name == "筛选器":
+                self.frm_scope.pack(fill="x", pady=(6, 0))
+            else:
+                self.frm_scope.pack_forget()
         except Exception:
             pass
         # 授权开关：主动模式必显；自定义勾了主动类能力（端口/复核/探测/敏感路径）也必显
@@ -3630,10 +3661,11 @@ class App(ctk.CTk):
                     "筛选器需要判定基准：请先在上方目标框输入单位名称/域名/IP"
                     "（资产清单将逐一与基准比对，判定 属于/相似/无关）。")
                 return
-            path = self._pick_scope_list()
+            path = self.var_scope_file.get().strip() or self._pick_scope_list()
             if not path:
                 return
             self.var_scope_file.set(path)   # 高级参数里同步可见
+            self.lbl_scope_file.configure(text=path, text_color=TEXT)
             self._run_scope_check_gui()
             return
         platforms = [n for n, v in self.var_platforms.items() if v.get()]

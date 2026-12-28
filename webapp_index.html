@@ -133,6 +133,19 @@ html[data-theme="dark"] .themebar button.on{color:#051313}
 </style>
 </head>
 <body data-theme="light">
+<div id="loginlayer" style="min-height:100vh;display:flex;align-items:center;justify-content:center">
+  <div class="card" style="width:360px;padding:28px">
+    <div class="cardhead">// LOGIN · 访问令牌登录</div>
+    <p style="font-size:12.5px;color:var(--dim);margin:0 0 12px">
+      输入启动服务时打印的访问令牌（token）。令牌只通过本次 POST 提交，
+      之后以 HttpOnly 会话 Cookie 保持登录，不再出现在网址里。</p>
+    <input id="logintoken" type="password" placeholder="访问令牌 token"
+           style="width:100%" class="inp" autocomplete="off">
+    <button class="btn" id="loginbtn" style="width:100%;margin-top:12px">登 录</button>
+    <p id="loginerr" style="font-size:12px;color:var(--bad);margin:10px 0 0;min-height:16px"></p>
+  </div>
+</div>
+<div id="app" style="display:none">
 <div class="themebar">
   <button id="th_light" class="on">☀ 白昼</button>
   <button id="th_dark">🌙 夜黑</button>
@@ -192,6 +205,11 @@ html[data-theme="dark"] .themebar button.on{color:#051313}
              style="width:100%;margin-top:4px" class="inp">
       <label style="font-size:12px;opacity:.8;display:block;margin-top:6px">
         <input type="checkbox" id="autofollow"> 自动续扫发现网段（多层内网，默认关）</label>
+    </div>
+    <div id="scopeline" style="display:none">
+      <label style="font-size:12px;opacity:.8">筛选器 · 两步：① 上方目标框输入判定基准（单位名称/域名/IP）② 下面粘贴资产清单（每行一个 URL/域名/IP）——只分类不扫描不触碰，输出 属于/相似/无关 三份 CSV</label>
+      <textarea id="scopelist" rows="6" placeholder="www.example.com&#10;1.2.3.4&#10;sub.other.com"
+                style="width:100%;margin-top:4px" class="inp"></textarea>
     </div>
     <div class="notice" id="authline" style="display:none">
       <label style="display:inline;cursor:pointer;font-size:12px;color:var(--text)">
@@ -301,7 +319,7 @@ html[data-theme="dark"] .themebar button.on{color:#051313}
 </div>
 <script>
 const Q = new URLSearchParams(location.search);
-const TOK = Q.get("token") || sessionStorage.getItem("cc_tok") || "";
+const TOK = sessionStorage.getItem("cc_tok") || Q.get("token") || "";
 if (TOK) sessionStorage.setItem("cc_tok", TOK);
 const H = {"X-Auth-Token": TOK, "Content-Type": "application/json"};
 let logCursor = 0, mode = "standard", lastState = "";
@@ -315,6 +333,7 @@ const MODES = [
   ["targeted","定向","只测给定资产"],
   ["custom","自定义","逐项勾选"],
   ["intranet","内网","离线资产发现"],
+  ["scope","筛选器","清单归属分类"],
 ];
 // 自定义模式：全部功能点（勾=跑，不勾=跳过）；与引擎 PHASE_LABELS 一一对应
 const PHASES = [
@@ -341,6 +360,7 @@ document.querySelectorAll(".mode").forEach(el => el.onclick = () => {
      (mode === "custom" && document.querySelector("#phasetest input:checked"))) ? "block" : "none";
   document.getElementById("phaseline").style.display = mode === "custom" ? "block" : "none";
   document.getElementById("netline").style.display = mode === "intranet" ? "block" : "none";
+  document.getElementById("scopeline").style.display = mode === "scope" ? "block" : "none";
 });
 document.getElementById("authline").style.display = "none";
 
@@ -394,9 +414,15 @@ document.querySelectorAll(".navitem").forEach(el => el.onclick = () => {
   if (el.dataset.v === "v_log") { const el2 = document.querySelector("#v_log #log"); el2.scrollTop = el2.scrollHeight; }
 });
 
+function showLogin() {
+  const ly = document.getElementById("loginlayer"), ap = document.getElementById("app");
+  if (ly) ly.style.display = "flex";
+  if (ap) ap.style.display = "none";
+  try { sessionStorage.removeItem("cc_tok"); } catch (e) {}
+}
 async function api(p, body) {
   const r = await fetch(p, body ? {method:"POST", headers:H, body:JSON.stringify(body)} : {headers:H});
-  if (r.status === 401) { document.body.innerHTML = "<p style='padding:40px;font-family:monospace'>token 无效——用启动输出里的 token 访问：?token=...</p>"; throw 0; }
+  if (r.status === 401) { showLogin(); throw 0; }
   return r.json();
 }
 function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
@@ -477,6 +503,11 @@ document.getElementById("start").onclick = async () => {
     if (skip) body.intranet_skip = skip.split(/[\s,;]+/).filter(Boolean);
     body.intranet_follow = document.getElementById("autofollow").checked;
   }
+  if (mode === "scope") {
+    const sl = document.getElementById("scopelist").value.trim();
+    if (!sl) { alert("筛选器：请先粘贴资产清单（每行一个 URL/域名/IP）"); return; }
+    body.scope_list = sl;
+  }
   if (mode === "custom") {
     body.phases = [...document.querySelectorAll("input[data-ph]:checked")]
       .map(b => b.dataset.ph);
@@ -548,8 +579,45 @@ try {
   const saved = localStorage.getItem("cc_theme");
   if (saved === "dark") setTheme("dark");   // 默认白昼，仅记住夜黑选择
 } catch (e) {}
-tick();
+// 首次轮询由登录流程触发（tryResume→startPolling）——未登录不拉数据
+// ---- 登录框：POST 提交 token → 会话 Cookie → 显示控制台 ----
+(function () {
+  var layer = document.getElementById("loginlayer");
+  var app = document.getElementById("app");
+  async function tryResume() {
+    try {
+      if (TOK) H["X-Auth-Token"] = TOK;
+      const r = await fetch("/api/status", { headers: H });
+      if (r.status === 401) { layer.style.display = "flex"; app.style.display = "none"; return; }
+      layer.style.display = "none"; app.style.display = "block";
+      startPolling();
+    } catch (e) { layer.style.display = "flex"; }
+  }
+  document.getElementById("loginbtn").onclick = async function () {
+    var tok = document.getElementById("logintoken").value.trim();
+    var err = document.getElementById("loginerr");
+    if (!tok) { err.textContent = "请输入访问令牌"; return; }
+    try {
+      const r = await fetch("/api/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: tok }) });
+      const j = await r.json();
+      if (!j.ok) { err.textContent = j.error || "登录失败"; return; }
+      err.textContent = "";
+      H["X-Auth-Token"] = tok;
+      try { sessionStorage.setItem("cc_tok", tok); } catch (e) {}
+      layer.style.display = "none"; app.style.display = "block";
+      startPolling();
+    } catch (e) { err.textContent = "网络错误：" + e; }
+  };
+  document.getElementById("logintoken").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") document.getElementById("loginbtn").click();
+  });
+  function startPolling() { tick(); }   // tick 内部 setTimeout 自续
+  tryResume();
+})();
 </script>
 <style>.idledot{}</style>
+</div>
 </body>
 </html>
